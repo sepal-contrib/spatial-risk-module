@@ -915,6 +915,10 @@ def WorkflowTabs(map_, gee_interface, sepal_client=None):
         aoi_result=app_state.aoi_result,
     )
 
+    # Only the active step renders: a load and every project change reconcile
+    # what is on screen, not all nine tiles (~1,760 widgets). AoiTile stays
+    # mounted: it owns the AOI restore on load and the map's draw control.
+    # Each TabItem stays present (a conditional sibling strips handlers).
     with rv.TabsItems(v_model=active_tab):
         with rv.TabItem():
             AoiTile(
@@ -926,44 +930,52 @@ def WorkflowTabs(map_, gee_interface, sepal_client=None):
                 loading=app_state.loading,
             )
         with rv.TabItem():
-            VariablesTile(
-                project=app_state.project,
-                map_=map_,
-                sepal_client=sepal_client,
-                legend_port=app_state.legend_port,
-            )
+            if active_tab == 1:
+                VariablesTile(
+                    project=app_state.project,
+                    map_=map_,
+                    sepal_client=sepal_client,
+                    legend_port=app_state.legend_port,
+                )
         with rv.TabItem():
-            ProcessTile(
-                project=app_state.project,
-                processing=app_state.processing,
-                map_=map_,
-                legend_port=app_state.legend_port,
-            )
+            if active_tab == 2:
+                ProcessTile(
+                    project=app_state.project,
+                    processing=app_state.processing,
+                    map_=map_,
+                    legend_port=app_state.legend_port,
+                )
         with rv.TabItem():
-            PostProcessTile(
-                project=app_state.project,
-                map_=map_,
-                legend_port=app_state.legend_port,
-            )
+            if active_tab == 3:
+                PostProcessTile(
+                    project=app_state.project,
+                    map_=map_,
+                    legend_port=app_state.legend_port,
+                )
         with rv.TabItem():
-            DatasetTile(project=app_state.project)
+            if active_tab == 4:
+                DatasetTile(project=app_state.project)
 
         with rv.TabItem():
-            SamplingTile(project=app_state.project, map_=map_)
+            if active_tab == 5:
+                SamplingTile(project=app_state.project, map_=map_)
 
         with rv.TabItem():
-            TrainTile(project=app_state.project)
+            if active_tab == 6:
+                TrainTile(project=app_state.project)
 
         with rv.TabItem():
-            InferenceTile(
-                project=app_state.project,
-                map_=map_,
-                sepal_client=sepal_client,
-                legend_port=app_state.legend_port,
-            )
+            if active_tab == 7:
+                InferenceTile(
+                    project=app_state.project,
+                    map_=map_,
+                    sepal_client=sepal_client,
+                    legend_port=app_state.legend_port,
+                )
 
         with rv.TabItem():
-            EvaluationTile(project=app_state.project)
+            if active_tab == 8:
+                EvaluationTile(project=app_state.project)
 
 
 def legend_props(state, translate) -> dict:
