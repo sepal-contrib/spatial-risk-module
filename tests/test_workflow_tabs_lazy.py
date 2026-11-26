@@ -1,8 +1,10 @@
-"""WorkflowTabs renders only the active step's tile; AoiTile always stays mounted.
+"""WorkflowTabs builds a step's tile on its first visit, then keeps it mounted.
 
 Every tile used to stay mounted, so a project load built ~1,760 widgets and each
 project change reconciled all of them. AoiTile owns the AOI restore on load and
-the draw control on the shared map, so it must survive every navigation.
+the draw control on the shared map, so it is built from the start. Kept, not
+rebuilt per visit: a rebuild is 0.8-2.4 s in the browser (Process: 571 widgets),
+and pysepal's guidance is to keep right-panel tiles mounted and hidden.
 """
 
 import reacton
@@ -73,14 +75,16 @@ def test_only_aoi_mounted_initially(monkeypatch):
     assert _mounted(log) == {"AoiTile"}
 
 
-def test_navigating_mounts_target_and_unmounts_previous(monkeypatch):
-    """Moving between steps swaps the step tile, keeping AoiTile."""
+def test_steps_mount_on_first_visit_and_stay(monkeypatch):
+    """A step builds when first opened and is kept (hidden) after leaving it."""
     log, go = _render(monkeypatch)
     go(4)
     assert _mounted(log) == {"AoiTile", "DatasetTile"}
     go(6)
-    assert ("unmount", "DatasetTile") in log
-    assert _mounted(log) == {"AoiTile", "TrainTile"}
+    go(4)
+    assert _mounted(log) == {"AoiTile", "DatasetTile", "TrainTile"}
+    assert not [e for e in log if e[0] == "unmount"]
+    assert log.count(("mount", "DatasetTile")) == 1
 
 
 def test_aoi_tile_mounted_on_every_step(monkeypatch):

@@ -42,10 +42,9 @@ def test_run_processing_button_is_not_re_entrant():
 def test_run_handlers_also_refuse_while_processing():
     """A run started before the tile remounted still blocks Run and Harmonize.
 
-    Only the active step's tile is mounted, so leaving Process mid-run and
-    coming back gives a fresh ``process_task`` whose ``.pending`` is False
-    while the old run is still warping; the app-level ``processing`` flag is
-    what still knows.
+    Step tiles are built lazily, so a rebuilt Process tile has a fresh
+    ``process_task`` whose ``.pending`` is False while the old run is still
+    warping; the app-level ``processing`` flag is what still knows.
     """
     lines = inspect.getsource(ProcessTile).splitlines()
     guard = "if process_task.pending or processing.value:"

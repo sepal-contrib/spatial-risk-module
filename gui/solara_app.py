@@ -915,10 +915,13 @@ def WorkflowTabs(map_, gee_interface, sepal_client=None):
         aoi_result=app_state.aoi_result,
     )
 
-    # Only the active step renders: a load and every project change reconcile
-    # what is on screen, not all nine tiles (~1,760 widgets). AoiTile stays
-    # mounted: it owns the AOI restore on load and the map's draw control.
+    # A step's tile is built on its first visit, then kept (TabsItems hides it):
+    # a load builds the open step, not all nine (~1,760 widgets), and returning
+    # is instant (a rebuild costs 0.8-2.4 s in the browser). AoiTile is built
+    # from the start: it owns the AOI restore on load and the draw control.
     # Each TabItem stays present (a conditional sibling strips handlers).
+    visited = solara.use_ref({0})
+    visited.current.add(active_tab)
     with rv.TabsItems(v_model=active_tab):
         with rv.TabItem():
             AoiTile(
@@ -930,7 +933,7 @@ def WorkflowTabs(map_, gee_interface, sepal_client=None):
                 loading=app_state.loading,
             )
         with rv.TabItem():
-            if active_tab == 1:
+            if 1 in visited.current:
                 VariablesTile(
                     project=app_state.project,
                     map_=map_,
@@ -938,7 +941,7 @@ def WorkflowTabs(map_, gee_interface, sepal_client=None):
                     legend_port=app_state.legend_port,
                 )
         with rv.TabItem():
-            if active_tab == 2:
+            if 2 in visited.current:
                 ProcessTile(
                     project=app_state.project,
                     processing=app_state.processing,
@@ -946,26 +949,26 @@ def WorkflowTabs(map_, gee_interface, sepal_client=None):
                     legend_port=app_state.legend_port,
                 )
         with rv.TabItem():
-            if active_tab == 3:
+            if 3 in visited.current:
                 PostProcessTile(
                     project=app_state.project,
                     map_=map_,
                     legend_port=app_state.legend_port,
                 )
         with rv.TabItem():
-            if active_tab == 4:
+            if 4 in visited.current:
                 DatasetTile(project=app_state.project)
 
         with rv.TabItem():
-            if active_tab == 5:
+            if 5 in visited.current:
                 SamplingTile(project=app_state.project, map_=map_)
 
         with rv.TabItem():
-            if active_tab == 6:
+            if 6 in visited.current:
                 TrainTile(project=app_state.project)
 
         with rv.TabItem():
-            if active_tab == 7:
+            if 7 in visited.current:
                 InferenceTile(
                     project=app_state.project,
                     map_=map_,
@@ -974,7 +977,7 @@ def WorkflowTabs(map_, gee_interface, sepal_client=None):
                 )
 
         with rv.TabItem():
-            if active_tab == 8:
+            if 8 in visited.current:
                 EvaluationTile(project=app_state.project)
 
 
