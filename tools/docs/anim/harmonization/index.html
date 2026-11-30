@@ -1,0 +1,513 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=960, height=540" />
+    <title>Harmonization</title>
+    <script src="https://cdn.jsdelivr.net/npm/gsap@3.14.2/dist/gsap.min.js"></script>
+    <style>
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        width: 960px;
+        height: 540px;
+        overflow: hidden;
+        background: #f7f8f6;
+      }
+      #root {
+        position: relative;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: #f7f8f6;
+      }
+      #stage {
+        position: absolute;
+        inset: 0;
+      }
+      #stage svg {
+        display: block;
+        width: 960px;
+        height: 540px;
+      }
+    </style>
+  </head>
+  <body>
+    <div
+      id="root"
+      data-composition-id="main"
+      data-start="0"
+      data-duration="11"
+      data-width="960"
+      data-height="540"
+    >
+      <div id="stage"></div>
+    </div>
+    <script>
+      // Harmonization (doc "Harmonization > How variables are harmonized"): every source layer,
+      // whatever its CRS, pixel size and extent, is brought onto the one reference grid.
+      // A continuous raster is resampled bilinearly, a categorical raster by nearest neighbour,
+      // a vector layer is burned (1 where a feature is, 0 elsewhere). The cells outside the
+      // area of interest stay empty. The results are aligned cell for cell.
+      const INK = "#202124",
+        RULE = "#9aa0a6",
+        LINE = "#dadce0",
+        WHITE = "#ffffff",
+        EMPTY = "#f1f2f0";
+      const NS = "http://www.w3.org/2000/svg";
+      const el = (tag, attrs, parent) => {
+        const e = document.createElementNS(NS, tag);
+        for (const k in attrs) e.setAttribute(k, attrs[k]);
+        if (parent) parent.appendChild(e);
+        return e;
+      };
+      const svg = el(
+        "svg",
+        { viewBox: "0 0 960 540" },
+        document.getElementById("stage")
+      );
+      const mix = (a, b, t) => {
+        const p = (h, i) => parseInt(h.slice(1 + 2 * i, 3 + 2 * i), 16);
+        return (
+          "#" +
+          [0, 1, 2]
+            .map((i) =>
+              Math.round(p(a, i) + (p(b, i) - p(a, i)) * t)
+                .toString(16)
+                .padStart(2, "0")
+            )
+            .join("")
+        );
+      };
+
+      // ---------------------------------------------------------------- the reference grid
+      const C = 24,
+        COLS = 14,
+        ROWS = 10,
+        GX = 330,
+        GY = 150,
+        GW = COLS * C,
+        GH = ROWS * C;
+      const GCX = GX + GW / 2,
+        GCY = GY + GH / 2;
+      const AOI = [
+        [40, 22],
+        [190, 8],
+        [318, 52],
+        [330, 160],
+        [262, 232],
+        [120, 226],
+        [14, 150],
+      ].map(([x, y]) => [GX + x, GY + y]);
+      const inside = (x, y) => {
+        let hit = false;
+        for (let i = 0, j = AOI.length - 1; i < AOI.length; j = i++) {
+          const [xi, yi] = AOI[i],
+            [xj, yj] = AOI[j];
+          if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi)
+            hit = !hit;
+        }
+        return hit;
+      };
+      const cells = [];
+      for (let r = 0; r < ROWS; r++)
+        for (let c = 0; c < COLS; c++) {
+          const x = GX + c * C + C / 2,
+            y = GY + r * C + C / 2;
+          if (inside(x, y)) cells.push({ c, r, x, y });
+        }
+
+      // ---------------------------------------------------------------- the three sources
+      // 1. continuous raster (an altitude): coarse pixels, rotated grid, larger extent
+      const altitude = (x, y) =>
+        0.5 +
+        0.32 * Math.sin((x - 300) / 70) * Math.cos((y - 170) / 60) +
+        0.18 * Math.sin((x + y) / 110);
+      const ALT = (v) =>
+        mix(
+          "#f3e7c9",
+          "#7a4a1f",
+          Math.round(5 * Math.max(0, Math.min(1, v))) / 5
+        ); // 6 shades
+      // 2. categorical raster: fine pixels, rotated the other way, offset extent
+      const CAT = ["#e9c46a", "#2a9d8f", "#e76f51"];
+      const category = (x, y) =>
+        Math.hypot(x - 560, y - 230) < 95 ? 1 : x + 0.6 * y < 560 ? 2 : 0;
+      // 3. vector lines (a river and a road)
+      const BLUE = "#1d4ed8";
+      const LINES = [
+        [
+          [290, 330],
+          [380, 300],
+          [450, 320],
+          [520, 270],
+          [600, 250],
+          [700, 170],
+        ],
+        [
+          [420, 120],
+          [450, 200],
+          [470, 260],
+          [455, 330],
+          [480, 420],
+        ],
+      ];
+      const SRC = [
+        {
+          kind: "cont",
+          px: 46,
+          ang: 11,
+          cx: GCX + 18,
+          cy: GCY - 10,
+          w: 414,
+          h: 322,
+        },
+        {
+          kind: "cat",
+          px: 15,
+          ang: -7,
+          cx: GCX - 12,
+          cy: GCY + 12,
+          w: 390,
+          h: 300,
+        },
+        { kind: "vec" },
+      ];
+      const THUMB = [
+          [150, 125],
+          [150, 285],
+          [150, 435],
+        ],
+        TS = 0.36;
+      // a source pixel lattice, drawn in world coordinates (its position over the grid)
+      const toSrc = (s, x, y) => {
+        // world -> the source's own (unrotated) frame
+        const a = (-s.ang * Math.PI) / 180,
+          dx = x - s.cx,
+          dy = y - s.cy;
+        return [
+          dx * Math.cos(a) - dy * Math.sin(a),
+          dx * Math.sin(a) + dy * Math.cos(a),
+        ];
+      };
+      const toWorld = (s, u, v) => {
+        const a = (s.ang * Math.PI) / 180;
+        return [
+          s.cx + u * Math.cos(a) - v * Math.sin(a),
+          s.cy + u * Math.sin(a) + v * Math.cos(a),
+        ];
+      };
+      const valueAt = (s, x, y) =>
+        s.kind === "cont" ? altitude(x, y) : category(x, y);
+      const colour = (s, v) => (s.kind === "cont" ? ALT(v) : CAT[v]);
+      const gSrc = el("g", {}, svg);
+      SRC.forEach((s, k) => {
+        const g = el("g", { id: `s${k}` }, gSrc);
+        if (s.kind === "vec") {
+          for (const L of LINES)
+            el(
+              "polyline",
+              {
+                points: L.map((p) => p.join(",")).join(" "),
+                fill: "none",
+                stroke: BLUE,
+                "stroke-width": 5,
+                "stroke-linecap": "round",
+                "stroke-linejoin": "round",
+              },
+              g
+            );
+          return;
+        }
+        const inner = el(
+          "g",
+          { transform: `rotate(${s.ang} ${s.cx} ${s.cy})` },
+          g
+        );
+        const nx = Math.round(s.w / s.px),
+          ny = Math.round(s.h / s.px);
+        for (let j = 0; j < ny; j++)
+          for (let i = 0; i < nx; i++) {
+            const u = (i - nx / 2) * s.px,
+              v = (j - ny / 2) * s.px;
+            const [wx, wy] = toWorld(s, u + s.px / 2, v + s.px / 2);
+            el(
+              "rect",
+              {
+                x: s.cx + u,
+                y: s.cy + v,
+                width: s.px,
+                height: s.px,
+                fill: colour(s, valueAt(s, wx, wy)),
+                stroke: WHITE,
+                "stroke-width": s.px > 20 ? 1.5 : 0.8,
+              },
+              inner
+            );
+          }
+        el(
+          "rect",
+          {
+            x: s.cx - (nx * s.px) / 2,
+            y: s.cy - (ny * s.px) / 2,
+            width: nx * s.px,
+            height: ny * s.px,
+            fill: "none",
+            stroke: INK,
+            "stroke-width": 2.5,
+          },
+          inner
+        );
+      });
+
+      // ---------------------------------------------------------------- the harmonized values
+      const burned = new Set();
+      for (const L of LINES)
+        for (let i = 1; i < L.length; i++) {
+          const [x1, y1] = L[i - 1],
+            [x2, y2] = L[i],
+            n = Math.ceil(Math.hypot(x2 - x1, y2 - y1) / 3);
+          for (let k = 0; k <= n; k++) {
+            const x = x1 + ((x2 - x1) * k) / n,
+              y = y1 + ((y2 - y1) * k) / n;
+            burned.add(
+              `${Math.floor((x - GX) / C)},${Math.floor((y - GY) / C)}`
+            );
+          }
+        }
+      const target = (s, cell) => {
+        if (s.kind === "cont") return ALT(altitude(cell.x, cell.y)); // bilinear: smooth between source pixels
+        if (s.kind === "vec")
+          return burned.has(`${cell.c},${cell.r}`) ? BLUE : "#e3e9f8";
+        const [u, v] = toSrc(s, cell.x, cell.y); // nearest neighbour: the source pixel under the centre
+        const [wx, wy] = toWorld(
+          s,
+          (Math.floor(u / s.px) + 0.5) * s.px,
+          (Math.floor(v / s.px) + 0.5) * s.px
+        );
+        return CAT[category(wx, wy)];
+      };
+      // grid background, harmonized cells, grid lines, AOI outline (top)
+      el(
+        "rect",
+        {
+          x: GX,
+          y: GY,
+          width: GW,
+          height: GH,
+          fill: WHITE,
+          stroke: RULE,
+          "stroke-width": 1.5,
+        },
+        svg
+      );
+      svg.insertBefore(svg.lastChild, gSrc); // the grid sits under the sources
+      const gH = el("g", {}, svg);
+      SRC.forEach((s, k) => {
+        const g = el("g", { id: `h${k}` }, gH);
+        cells.forEach((cell, n) =>
+          el(
+            "rect",
+            {
+              class: `hc${k}`,
+              "data-o": cell.c,
+              x: GX + cell.c * C,
+              y: GY + cell.r * C,
+              width: C,
+              height: C,
+              fill: target(s, cell),
+              stroke: WHITE,
+              "stroke-width": 1,
+            },
+            g
+          )
+        );
+      });
+      const gGrid = el("g", { id: "gridlines" }, svg);
+      for (let i = 0; i <= COLS; i++)
+        el(
+          "line",
+          {
+            x1: GX + i * C,
+            y1: GY,
+            x2: GX + i * C,
+            y2: GY + GH,
+            stroke: INK,
+            "stroke-opacity": 0.35,
+            "stroke-width": 1,
+          },
+          gGrid
+        );
+      for (let j = 0; j <= ROWS; j++)
+        el(
+          "line",
+          {
+            x1: GX,
+            y1: GY + j * C,
+            x2: GX + GW,
+            y2: GY + j * C,
+            stroke: INK,
+            "stroke-opacity": 0.35,
+            "stroke-width": 1,
+          },
+          gGrid
+        );
+      el(
+        "polygon",
+        {
+          points: AOI.map((p) => p.join(",")).join(" "),
+          fill: "none",
+          stroke: INK,
+          "stroke-width": 3.5,
+          "stroke-linejoin": "round",
+        },
+        svg
+      );
+
+      // ---------------------------------------------------------------- the aligned stack (right)
+      const SX = 818,
+        SY = [395, 300, 205],
+        SS = 0.4;
+      const stack = SRC.map((s, k) => {
+        const g = el("g", { id: `st${k}` }, svg);
+        const iso = el(
+          "g",
+          {
+            transform: `translate(${SX} ${
+              SY[k]
+            }) scale(1 0.55) rotate(45) scale(${SS}) translate(${-GCX} ${-GCY})`,
+          },
+          g
+        );
+        el(
+          "rect",
+          {
+            x: GX,
+            y: GY,
+            width: GW,
+            height: GH,
+            fill: WHITE,
+            stroke: RULE,
+            "stroke-width": 3,
+          },
+          iso
+        );
+        cells.forEach((cell) =>
+          el(
+            "rect",
+            {
+              x: GX + cell.c * C,
+              y: GY + cell.r * C,
+              width: C,
+              height: C,
+              fill: target(s, cell),
+              stroke: WHITE,
+              "stroke-width": 1.5,
+            },
+            iso
+          )
+        );
+        el(
+          "polygon",
+          {
+            points: AOI.map((p) => p.join(",")).join(" "),
+            fill: "none",
+            stroke: INK,
+            "stroke-width": 6,
+            "stroke-linejoin": "round",
+          },
+          iso
+        );
+        return g;
+      });
+      // the stack's common corners: the layers are aligned
+      const gPins = el("g", { id: "pins" }, svg);
+      for (const [x, y] of [
+        [GX, GY],
+        [GX + GW, GY],
+        [GX + GW, GY + GH],
+        [GX, GY + GH],
+      ]) {
+        const a = Math.PI / 4,
+          dx = (x - GCX) * SS,
+          dy = (y - GCY) * SS;
+        const px = SX + dx * Math.cos(a) - dy * Math.sin(a),
+          py = (dx * Math.sin(a) + dy * Math.cos(a)) * 0.55;
+        el(
+          "line",
+          {
+            x1: px,
+            y1: SY[2] + py,
+            x2: px,
+            y2: SY[0] + py,
+            stroke: INK,
+            "stroke-width": 1.5,
+            "stroke-dasharray": "3 4",
+          },
+          gPins
+        );
+      }
+      svg.insertBefore(gPins, stack[0]);
+
+      // ---------------------------------------------------------------- initial state
+      // the transform attribute is tweened directly: world point p is drawn at t + s * p
+      const thumb = (k) => ({
+        attr: {
+          transform: `translate(${THUMB[k][0] - TS * GCX} ${
+            THUMB[k][1] - TS * GCY
+          }) scale(${TS})`,
+        },
+      });
+      const OVER = { attr: { transform: "translate(0 0) scale(1)" } };
+      SRC.forEach((_, k) => gsap.set(`#s${k}`, { ...thumb(k), opacity: 1 }));
+      gsap.set("#h0, #h1, #h2", { opacity: 1 });
+      gsap.set(".hc0, .hc1, .hc2", { opacity: 0 });
+      gsap.set("#st0, #st1, #st2, #pins", { opacity: 0 });
+      gsap.set("#st0, #st1, #st2", { y: -40 });
+
+      const tl = gsap.timeline({ paused: true });
+      const T0 = 0.6,
+        STEP = 2.9;
+      SRC.forEach((s, k) => {
+        const t = T0 + k * STEP;
+        // the source moves over the grid, where it lies in its own geometry
+        tl.to(`#s${k}`, { ...OVER, duration: 0.8, ease: "power2.inOut" }, t);
+        // the grid cells take their values, column by column, inside the AOI only
+        tl.to(`#s${k}`, { opacity: 0.3, duration: 0.3 }, t + 0.9);
+        tl.to(
+          `.hc${k}`,
+          {
+            opacity: 1,
+            duration: 0.12,
+            stagger: { each: 0.0075, from: "start" },
+          },
+          t + 1.1
+        );
+        tl.to(`#s${k}`, { opacity: 0, duration: 0.3 }, t + 1.9);
+        // the result joins the stack
+        tl.to(
+          `#st${k}`,
+          { opacity: 1, y: 0, duration: 0.45, ease: "power2.out" },
+          t + 2.1
+        );
+        tl.to(`.hc${k}`, { opacity: 0, duration: 0.3 }, t + 2.25);
+      });
+      tl.to("#pins", { opacity: 1, duration: 0.4 }, T0 + 2 * STEP + 2.6);
+      // back to the start
+      const RS = 10.0,
+        RD = 0.5;
+      tl.to("#st0, #st1, #st2, #pins", { opacity: 0, duration: RD }, RS);
+      SRC.forEach((_, k) => {
+        tl.set(`#s${k}`, thumb(k), RS);
+        tl.to(`#s${k}`, { opacity: 1, duration: RD }, RS + 0.1);
+      });
+      tl.set("#st0, #st1, #st2", { y: -40 }, RS + RD);
+      tl.set({}, {}, 11);
+      window.__timelines["main"] = tl;
+    </script>
+  </body>
+</html>

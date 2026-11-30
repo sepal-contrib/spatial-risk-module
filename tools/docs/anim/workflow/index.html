@@ -1,0 +1,407 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=960, height=540" />
+    <title>Workflow steps</title>
+    <script src="https://cdn.jsdelivr.net/npm/gsap@3.14.2/dist/gsap.min.js"></script>
+    <style>
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        width: 960px;
+        height: 540px;
+        overflow: hidden;
+        background: #f7f8f6;
+      }
+      #root {
+        position: relative;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: #f7f8f6;
+      }
+      #stage {
+        position: absolute;
+        inset: 0;
+      }
+      #stage svg {
+        display: block;
+        width: 960px;
+        height: 540px;
+      }
+    </style>
+  </head>
+  <body>
+    <div
+      id="root"
+      data-composition-id="main"
+      data-start="0"
+      data-duration="10"
+      data-width="960"
+      data-height="540"
+    >
+      <div id="stage"></div>
+    </div>
+    <script>
+      // The nine workflow steps and their gates (gui/store/workflow_steps.py): a step unlocks
+      // when the step it depends on holds an output. Harmonization unlocks Derived layers,
+      // Dataset and Sampling at once; Train needs a dataset, Inference a model, Evaluation a
+      // prediction. Derived layers and Sampling gate nothing.
+      // Colours: pysepal light primary #5BB624 (the strip's has-outputs fill), chart greys.
+      const GREEN = "#5bb624",
+        GREEN_INK = "#336f10",
+        INK = "#202124",
+        MUTED = "#9aa0a6",
+        NUM = "#5f6368",
+        LINE = "#dadce0",
+        OFF = "#eef0ee",
+        WHITE = "#ffffff";
+      // Material Design Icons (@mdi/js 7.4.47)
+      const ICONS = [
+        "M12,11.5A2.5,2.5 0 0,1 9.5,9A2.5,2.5 0 0,1 12,6.5A2.5,2.5 0 0,1 14.5,9A2.5,2.5 0 0,1 12,11.5M12,2A7,7 0 0,0 5,9C5,14.25 12,22 12,22C12,22 19,14.25 19,9A7,7 0 0,0 12,2Z", // map-marker
+        "M12 0L3 7L4.63 8.27L12 14L19.36 8.27L21 7L12 0M19.37 10.73L12 16.47L4.62 10.74L3 12L12 19L21 12L19.37 10.73M19.37 15.73L12 21.47L4.62 15.74L3 17L12 24L21 17L19.37 15.73Z", // layers-triple
+        "M10,4V8H14V4H10M16,4V8H20V4H16M16,10V14H20V10H16M16,16V20H20V16H16M14,20V16H10V20H14M8,20V16H4V20H8M8,14V10H4V14H8M8,8V4H4V8H8M10,14H14V10H10V14M4,2H20A2,2 0 0,1 22,4V20A2,2 0 0,1 20,22H4C2.92,22 2,21.1 2,20V4A2,2 0 0,1 4,2Z", // grid
+        "M17,14H19V17H22V19H19V22H17V19H14V17H17V14M11,16L2,9L11,2L20,9L11,16M11,18.54L12,17.75V18C12,18.71 12.12,19.39 12.35,20L11,21.07L2,14.07L3.62,12.81L11,18.54Z", // layers-plus
+        "M12,3C7.58,3 4,4.79 4,7C4,9.21 7.58,11 12,11C16.42,11 20,9.21 20,7C20,4.79 16.42,3 12,3M4,9V12C4,14.21 7.58,16 12,16C16.42,16 20,14.21 20,12V9C20,11.21 16.42,13 12,13C7.58,13 4,11.21 4,9M4,14V17C4,19.21 7.58,21 12,21C16.42,21 20,19.21 20,17V14C20,16.21 16.42,18 12,18C7.58,18 4,16.21 4,14Z", // database (dataset)
+        "M7,11A3,3 0 0,1 10,14A3,3 0 0,1 7,17A3,3 0 0,1 4,14A3,3 0 0,1 7,11M11,3A3,3 0 0,1 14,6A3,3 0 0,1 11,9A3,3 0 0,1 8,6A3,3 0 0,1 11,3M16.6,14.6C18.25,14.6 19.6,15.94 19.6,17.6A3,3 0 0,1 16.6,20.6C14.94,20.6 13.6,19.25 13.6,17.6A3,3 0 0,1 16.6,14.6Z", // scatter-plot (sample points)
+        "M12,3L1,9L12,15L21,10.09V17H23V9M5,13.18V17.18L12,21L19,17.18V13.18L12,17L5,13.18Z", // school (train)
+        "M15,19L9,16.89V5L15,7.11M20.5,3C20.44,3 20.39,3 20.34,3L15,5.1L9,3L3.36,4.9C3.15,4.97 3,5.15 3,5.38V20.5A0.5,0.5 0 0,0 3.5,21C3.55,21 3.61,21 3.66,20.97L9,18.9L15,21L20.64,19.1C20.85,19 21,18.85 21,18.62V3.5A0.5,0.5 0 0,0 20.5,3Z", // map (risk map)
+        "M2,2H4V20H22V22H2V2M9,10A3,3 0 0,1 12,13A3,3 0 0,1 9,16A3,3 0 0,1 6,13A3,3 0 0,1 9,10M13,2A3,3 0 0,1 16,5A3,3 0 0,1 13,8A3,3 0 0,1 10,5A3,3 0 0,1 13,2M18,12A3,3 0 0,1 21,15A3,3 0 0,1 18,18A3,3 0 0,1 15,15A3,3 0 0,1 18,12Z", // chart-scatter-plot
+      ];
+      const LOCK =
+        "M12,17A2,2 0 0,0 14,15C14,13.89 13.1,13 12,13A2,2 0 0,0 10,15A2,2 0 0,0 12,17M18,8A2,2 0 0,1 20,10V20A2,2 0 0,1 18,22H6A2,2 0 0,1 4,20V10C4,8.89 4.9,8 6,8H7V6A5,5 0 0,1 12,1A5,5 0 0,1 17,6V8H18M12,3A3,3 0 0,0 9,6V8H15V6A3,3 0 0,0 12,3Z";
+      const CHECK = "M21,7L9,19L3.5,13.5L4.91,12.09L9,16.17L19.59,5.59L21,7Z";
+      const NS = "http://www.w3.org/2000/svg";
+      const el = (tag, attrs, parent) => {
+        const e = document.createElementNS(NS, tag);
+        for (const k in attrs) e.setAttribute(k, attrs[k]);
+        if (parent) parent.appendChild(e);
+        return e;
+      };
+      const svg = el(
+        "svg",
+        { viewBox: "0 0 960 540" },
+        document.getElementById("stage")
+      );
+
+      // step positions: a straight chain that forks after Harmonization (3) into 4, 5 and 6
+      const MID = 280,
+        R = 40;
+      const P = [
+        [80, MID],
+        [205, MID],
+        [330, MID],
+        [480, 110],
+        [480, MID],
+        [480, 450],
+        [630, MID],
+        [755, MID],
+        [880, MID],
+      ];
+      const EDGES = [
+        [0, 1],
+        [1, 2],
+        [2, 3],
+        [2, 4],
+        [2, 5],
+        [4, 6],
+        [6, 7],
+        [7, 8],
+      ];
+      const gEdges = el("g", {}, svg),
+        gNodes = el("g", {}, svg);
+      EDGES.forEach(([a, b], k) => {
+        const [x1, y1] = P[a],
+          [x2, y2] = P[b];
+        const dx = x2 - x1,
+          dy = y2 - y1,
+          L = Math.hypot(dx, dy),
+          ux = dx / L,
+          uy = dy / L;
+        const sx = x1 + ux * (R + 6),
+          sy = y1 + uy * (R + 6),
+          ex = x2 - ux * (R + 10),
+          ey = y2 - uy * (R + 10);
+        const len = Math.hypot(ex - sx, ey - sy);
+        el(
+          "line",
+          {
+            x1: sx,
+            y1: sy,
+            x2: ex,
+            y2: ey,
+            stroke: LINE,
+            "stroke-width": 5,
+            "stroke-linecap": "round",
+          },
+          gEdges
+        );
+        el(
+          "line",
+          {
+            id: `e${k}`,
+            x1: sx,
+            y1: sy,
+            x2: ex,
+            y2: ey,
+            stroke: GREEN,
+            "stroke-width": 5,
+            "stroke-linecap": "round",
+            "stroke-dasharray": len,
+            "stroke-dashoffset": len,
+          },
+          gEdges
+        );
+        const ang = (Math.atan2(dy, dx) * 180) / Math.PI;
+        el(
+          "path",
+          {
+            id: `h${k}`,
+            d: "M-2 -10L12 0L-2 10Z",
+            fill: LINE,
+            transform: `translate(${ex} ${ey}) rotate(${ang})`,
+          },
+          gEdges
+        );
+      });
+      const RING = 2 * Math.PI * (R + 7);
+      P.forEach(([x, y], i) => {
+        const g = el("g", { transform: `translate(${x} ${y})` }, gNodes);
+        el(
+          "circle",
+          {
+            id: `r${i}`,
+            r: R + 7,
+            fill: "none",
+            stroke: GREEN,
+            "stroke-width": 4,
+            "stroke-dasharray": RING,
+            "stroke-dashoffset": RING,
+            transform: "rotate(-90)",
+          },
+          g
+        );
+        el(
+          "circle",
+          { id: `n${i}`, r: R, fill: OFF, stroke: LINE, "stroke-width": 4 },
+          g
+        );
+        el(
+          "path",
+          {
+            id: `i${i}`,
+            d: ICONS[i],
+            fill: MUTED,
+            transform: "translate(-20 -20) scale(1.6667)",
+          },
+          g
+        );
+        // step number, top left
+        el(
+          "circle",
+          {
+            id: `nb${i}`,
+            cx: -31,
+            cy: -31,
+            r: 15,
+            fill: WHITE,
+            stroke: LINE,
+            "stroke-width": 3,
+          },
+          g
+        );
+        const t = el(
+          "text",
+          {
+            id: `nt${i}`,
+            x: -31,
+            y: -25,
+            "text-anchor": "middle",
+            "font-family": "sans-serif",
+            "font-size": 17,
+            "font-weight": 700,
+            fill: NUM,
+          },
+          g
+        );
+        t.textContent = String(i + 1);
+        // lock / has-outputs badges, bottom right
+        const lk = el("g", { id: `l${i}`, transform: "translate(31 31)" }, g);
+        el(
+          "circle",
+          { r: 15, fill: WHITE, stroke: LINE, "stroke-width": 3 },
+          lk
+        );
+        el(
+          "path",
+          { d: LOCK, fill: MUTED, transform: "translate(-9 -9) scale(0.75)" },
+          lk
+        );
+        const ck = el("g", { id: `c${i}`, transform: "translate(31 31)" }, g);
+        el(
+          "circle",
+          { r: 15, fill: GREEN_INK, stroke: WHITE, "stroke-width": 3 },
+          ck
+        );
+        el(
+          "path",
+          {
+            d: CHECK,
+            fill: WHITE,
+            transform: "translate(-10 -10) scale(0.8333)",
+          },
+          ck
+        );
+      });
+
+      // initial state (also the loop's last frame): step 1 open and empty, the rest locked
+      const pop0 = { opacity: 0, scale: 0.3, transformOrigin: "50% 50%" };
+      for (let i = 0; i < P.length; i++) {
+        gsap.set(`#n${i}`, { attr: { fill: OFF, stroke: LINE } });
+        gsap.set(`#i${i}`, { attr: { fill: MUTED } });
+        gsap.set(`#nb${i}`, { attr: { stroke: LINE } });
+        gsap.set(`#nt${i}`, { attr: { fill: NUM } });
+        gsap.set(`#l${i}`, {
+          opacity: 1,
+          scale: 1,
+          transformOrigin: "50% 50%",
+        });
+        gsap.set(`#c${i}`, pop0);
+      }
+      const OPEN = {
+        n: { fill: WHITE, stroke: GREEN },
+        i: { fill: GREEN_INK },
+      };
+      gsap.set("#n0", { attr: OPEN.n });
+      gsap.set("#i0", { attr: OPEN.i });
+      gsap.set("#nb0", { attr: { stroke: GREEN } });
+      gsap.set("#nt0", { attr: { fill: GREEN_INK } });
+      gsap.set("#l0", pop0);
+
+      const tl = gsap.timeline({ paused: true });
+      const unlock = (i, t) => {
+        tl.to(
+          `#l${i}`,
+          { opacity: 0, scale: 0.3, duration: 0.2, ease: "power2.in" },
+          t
+        );
+        tl.to(`#n${i}`, { attr: OPEN.n, duration: 0.25 }, t);
+        tl.to(`#i${i}`, { attr: OPEN.i, duration: 0.25 }, t);
+        tl.to(`#nb${i}`, { attr: { stroke: GREEN }, duration: 0.25 }, t);
+        tl.to(`#nt${i}`, { attr: { fill: GREEN_INK }, duration: 0.25 }, t);
+      };
+      // work on the step (ring sweeps), then it holds an output
+      const output = (i, t) => {
+        tl.to(
+          `#r${i}`,
+          {
+            attr: { "stroke-dashoffset": 0 },
+            duration: 0.4,
+            ease: "power1.inOut",
+          },
+          t
+        );
+        tl.to(`#r${i}`, { opacity: 0, duration: 0.2 }, t + 0.45);
+        tl.to(
+          `#n${i}`,
+          { attr: { fill: GREEN, stroke: GREEN }, duration: 0.15 },
+          t + 0.4
+        );
+        tl.to(`#i${i}`, { attr: { fill: WHITE }, duration: 0.15 }, t + 0.4);
+        tl.to(
+          `#c${i}`,
+          { opacity: 1, scale: 1, duration: 0.25, ease: "back.out(2.2)" },
+          t + 0.42
+        );
+      };
+      const edge = (k, t) => {
+        tl.to(
+          `#e${k}`,
+          {
+            attr: { "stroke-dashoffset": 0 },
+            duration: 0.3,
+            ease: "power1.in",
+          },
+          t
+        );
+        tl.to(`#h${k}`, { attr: { fill: GREEN }, duration: 0.1 }, t + 0.25);
+      };
+      output(0, 0.4);
+      edge(0, 1.0);
+      unlock(1, 1.3);
+      output(1, 1.5);
+      edge(1, 2.1);
+      unlock(2, 2.4);
+      output(2, 2.6);
+      // Harmonization opens three steps at once
+      edge(2, 3.2);
+      edge(3, 3.2);
+      edge(4, 3.2);
+      unlock(3, 3.5);
+      unlock(4, 3.5);
+      unlock(5, 3.5);
+      output(4, 3.9);
+      output(3, 4.3);
+      output(5, 4.6);
+      edge(5, 4.5);
+      unlock(6, 4.8);
+      output(6, 5.0);
+      edge(6, 5.6);
+      unlock(7, 5.9);
+      output(7, 6.1);
+      edge(7, 6.7);
+      unlock(8, 7.0);
+      output(8, 7.2);
+
+      // back to the start
+      const RS = 8.9,
+        RD = 0.6;
+      for (let i = 0; i < P.length; i++) {
+        tl.to(`#c${i}`, { opacity: 0, scale: 0.3, duration: RD * 0.6 }, RS);
+        tl.set(
+          `#r${i}`,
+          { attr: { "stroke-dashoffset": RING }, opacity: 1 },
+          RS + RD
+        );
+        if (i === 0) {
+          tl.to("#n0", { attr: OPEN.n, duration: RD }, RS);
+          tl.to("#i0", { attr: OPEN.i, duration: RD }, RS);
+        } else {
+          tl.to(
+            `#n${i}`,
+            { attr: { fill: OFF, stroke: LINE }, duration: RD },
+            RS
+          );
+          tl.to(`#i${i}`, { attr: { fill: MUTED }, duration: RD }, RS);
+          tl.to(`#nb${i}`, { attr: { stroke: LINE }, duration: RD }, RS);
+          tl.to(`#nt${i}`, { attr: { fill: NUM }, duration: RD }, RS);
+          tl.to(
+            `#l${i}`,
+            { opacity: 1, scale: 1, duration: RD, ease: "power2.out" },
+            RS
+          );
+        }
+      }
+      EDGES.forEach((_, k) => {
+        const e = document.getElementById(`e${k}`);
+        tl.to(
+          e,
+          {
+            attr: { "stroke-dashoffset": e.getAttribute("stroke-dasharray") },
+            duration: RD,
+            ease: "power2.inOut",
+          },
+          RS
+        );
+        tl.to(`#h${k}`, { attr: { fill: LINE }, duration: RD }, RS);
+      });
+      tl.set({}, {}, 10);
+      window.__timelines["main"] = tl;
+    </script>
+  </body>
+</html>

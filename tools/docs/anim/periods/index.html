@@ -1,0 +1,479 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=960, height=540" />
+    <title>Periods and years</title>
+    <script src="https://cdn.jsdelivr.net/npm/gsap@3.14.2/dist/gsap.min.js"></script>
+    <style>
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        width: 960px;
+        height: 540px;
+        overflow: hidden;
+        background: #f7f8f6;
+      }
+      #root {
+        position: relative;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: #f7f8f6;
+      }
+      #stage {
+        position: absolute;
+        inset: 0;
+      }
+      #stage svg {
+        display: block;
+        width: 960px;
+        height: 540px;
+      }
+    </style>
+  </head>
+  <body>
+    <div
+      id="root"
+      data-composition-id="main"
+      data-start="0"
+      data-duration="12"
+      data-width="960"
+      data-height="540"
+    >
+      <div id="stage"></div>
+    </div>
+    <script>
+      // Periods and years (doc "Method and background > Periods and years"):
+      // the events of t1-t2 (2000-2010) calibrate a model; its map at t2 is checked against the
+      // events of t2-t3 (validation); the model trained again on t1-t3 (historical) maps the risk
+      // at t3, which looks forward (forecast). A risk map covers the forest left at its date.
+      const INK = "#202124",
+        RULE = "#9aa0a6",
+        LINE = "#dadce0",
+        WHITE = "#ffffff",
+        FOREST = "#2e7d32",
+        CLEARED = "#e6e1d3",
+        EVENT = "#7b2cbf",
+        TRAIN = "#1f6fd1",
+        RISK = ["#fde68a", "#fbbf24", "#f97316", "#d62828"]; // low -> high
+      const NS = "http://www.w3.org/2000/svg";
+      const el = (tag, attrs, parent) => {
+        const e = document.createElementNS(NS, tag);
+        for (const k in attrs) e.setAttribute(k, attrs[k]);
+        if (parent) parent.appendChild(e);
+        return e;
+      };
+      const svg = el(
+        "svg",
+        { viewBox: "0 0 960 540" },
+        document.getElementById("stage")
+      );
+      const CAP =
+        "M12,3L1,9L12,15L21,10.09V17H23V9M5,13.18V17.18L12,21L19,17.18V13.18L12,17L5,13.18Z";
+      const SCATTER =
+        "M2,2H4V20H22V22H2V2M9,10A3,3 0 0,1 12,13A3,3 0 0,1 9,16A3,3 0 0,1 6,13A3,3 0 0,1 9,10M13,2A3,3 0 0,1 16,5A3,3 0 0,1 13,8A3,3 0 0,1 10,5A3,3 0 0,1 13,2M18,12A3,3 0 0,1 21,15A3,3 0 0,1 18,18A3,3 0 0,1 15,15A3,3 0 0,1 18,12Z";
+
+      // ---------------------------------------------------------------- the landscape
+      // deterministic hash in [0, 1)
+      const rnd = (c, r, s) => {
+        const v = Math.sin(c * 127.1 + r * 311.7 + s * 74.7) * 43758.5453;
+        return v - Math.floor(v);
+      };
+      const COLS = 12,
+        ROWS = 9,
+        C = 20;
+      // cleared at 2000: a road along the left and a clearing reaching in from it
+      const cleared0 = (c, r) =>
+        c <= 1 + (r >= 3 && r <= 5 ? 1 : 0) + (r === 4 ? 1 : 0) ||
+        (c >= 10 && r >= 7);
+      const key = (c, r) => `${c},${r}`;
+      const distTo = (open, c, r) => {
+        // distance (in cells) to the nearest non-forest cell
+        let d = 99;
+        for (const k of open) {
+          const [a, b] = k.split(",").map(Number);
+          d = Math.min(d, Math.hypot(a - c, b - r));
+        }
+        return d;
+      };
+      const all = [];
+      for (let r = 0; r < ROWS; r++)
+        for (let c = 0; c < COLS; c++) all.push([c, r]);
+      const open0 = new Set(
+        all.filter(([c, r]) => cleared0(c, r)).map(([c, r]) => key(c, r))
+      );
+      // events spread from the forest edge: most next to it, a few deeper in
+      const spread = (open, s) =>
+        all.filter(([c, r]) => {
+          if (open.has(key(c, r))) return false;
+          const d = distTo(open, c, r);
+          return d < 1.1
+            ? rnd(c, r, s) < 0.45
+            : d < 1.5
+            ? rnd(c, r, s) < 0.2
+            : d < 2.5
+            ? rnd(c, r, s) < 0.05
+            : rnd(c, r, s) < 0.01;
+        });
+      const E1 = spread(open0, 1);
+      const open1 = new Set([...open0, ...E1.map(([c, r]) => key(c, r))]);
+      const E2 = spread(open1, 2);
+      const open2 = new Set([...open1, ...E2.map(([c, r]) => key(c, r))]);
+      // the risk class of a forest cell: falls with the distance to the edge
+      const riskOf = (open, c, r) => {
+        const d = distTo(open, c, r);
+        return d < 1.1 ? 3 : d < 2.1 ? 2 : d < 3.1 ? 1 : 0;
+      };
+
+      // ---------------------------------------------------------------- time
+      const X = { 2000: 60, 2010: 360, 2020: 660 },
+        XEND = 930,
+        AX = 66;
+      el(
+        "line",
+        { x1: 30, y1: AX, x2: XEND, y2: AX, stroke: INK, "stroke-width": 3 },
+        svg
+      );
+      el(
+        "path",
+        {
+          d: `M${XEND} ${AX - 9}L${XEND + 18} ${AX}L${XEND} ${AX + 9}Z`,
+          fill: INK,
+        },
+        svg
+      );
+      for (const y in X) {
+        el(
+          "line",
+          {
+            x1: X[y],
+            y1: AX - 10,
+            x2: X[y],
+            y2: AX + 10,
+            stroke: INK,
+            "stroke-width": 3,
+          },
+          svg
+        );
+        const t = el(
+          "text",
+          {
+            x: X[y],
+            y: AX - 20,
+            "text-anchor": "middle",
+            "font-family": "sans-serif",
+            "font-size": 22,
+            "font-weight": 700,
+            fill: INK,
+          },
+          svg
+        );
+        t.textContent = y;
+        el(
+          "line",
+          {
+            x1: X[y],
+            y1: AX + 10,
+            x2: X[y],
+            y2: 500,
+            stroke: RULE,
+            "stroke-width": 1.5,
+            "stroke-dasharray": "4 6",
+          },
+          svg
+        );
+      }
+      // period bands. Row 1: calibration (train), validation (compare). Row 2: historical (train), forecast.
+      const BH = 30,
+        R1 = 92,
+        R2 = 132;
+      const band = (id, x1, x2, y, fill, stroke, dash) => {
+        el(
+          "rect",
+          {
+            x: x1 + 4,
+            y,
+            width: x2 - x1 - 8,
+            height: BH,
+            rx: 7,
+            fill: WHITE,
+            stroke: LINE,
+            "stroke-width": 2,
+            "stroke-dasharray": dash || "none",
+          },
+          svg
+        );
+        return el(
+          "rect",
+          {
+            id,
+            x: x1 + 4,
+            y,
+            width: x2 - x1 - 8,
+            height: BH,
+            rx: 7,
+            fill,
+            stroke,
+            "stroke-width": 2.5,
+            "stroke-dasharray": dash || "none",
+          },
+          svg
+        );
+      };
+      const icon = (id, d, x, y, fill, s = 1) =>
+        el(
+          "path",
+          {
+            id,
+            d,
+            fill,
+            transform: `translate(${x - 12 * s} ${y - 12 * s}) scale(${s})`,
+          },
+          svg
+        );
+      band("bCal", X[2000], X[2010], R1, TRAIN, TRAIN);
+      icon("iCal", CAP, (X[2000] + X[2010]) / 2, R1 + BH / 2, WHITE);
+      band("bVal", X[2010], X[2020], R1, "#efe6f8", EVENT);
+      icon("iVal", SCATTER, (X[2010] + X[2020]) / 2, R1 + BH / 2, EVENT);
+      band("bHis", X[2000], X[2020], R2, TRAIN, TRAIN);
+      icon("iHis", CAP, (X[2000] + X[2020]) / 2, R2 + BH / 2, WHITE);
+      band("bFor", X[2020], XEND - 10, R2, "#fde9e9", RISK[3], "8 6");
+      el(
+        "path",
+        {
+          id: "fArrow",
+          d: `M${X[2020] + 40} ${R2 + BH / 2}H${XEND - 50}M${XEND - 62} ${
+            R2 + 6
+          }L${XEND - 48} ${R2 + BH / 2}L${XEND - 62} ${R2 + BH - 6}`,
+          fill: "none",
+          stroke: RISK[3],
+          "stroke-width": 4,
+          "stroke-linecap": "round",
+          "stroke-linejoin": "round",
+        },
+        svg
+      );
+
+      // ---------------------------------------------------------------- the three maps
+      const MY = 236,
+        MX = [X[2000] + 30, X[2010] + 30, X[2020] + 30];
+      const panels = MX.map((mx, p) => {
+        el(
+          "rect",
+          {
+            x: mx - 4,
+            y: MY - 4,
+            width: COLS * C + 8,
+            height: ROWS * C + 8,
+            rx: 6,
+            fill: WHITE,
+            stroke: RULE,
+            "stroke-width": 2,
+            "stroke-dasharray": p ? "6 6" : "none",
+          },
+          svg
+        );
+        return el("g", { id: `m${p}` }, svg);
+      });
+      const cellAt = (g, c, r, fill, cls, inset = 1) =>
+        el(
+          "rect",
+          {
+            class: cls,
+            x: MX[+g.id[1]] + c * C + inset,
+            y: MY + r * C + inset,
+            width: C - 2 * inset,
+            height: C - 2 * inset,
+            rx: 2,
+            fill,
+          },
+          g
+        );
+      // map 1: forest of 2000; the 2000-2010 events appear on it
+      for (const [c, r] of all)
+        cellAt(panels[0], c, r, open0.has(key(c, r)) ? CLEARED : FOREST, "");
+      // order of appearance along the period: a stable shuffle
+      const order = (cells, s) =>
+        cells
+          .slice()
+          .sort((a, b) => rnd(a[0], a[1], s + 9) - rnd(b[0], b[1], s + 9));
+      const E1o = order(E1, 1),
+        E2o = order(E2, 2);
+      E1o.forEach(
+        ([c, r], k) => (cellAt(panels[0], c, r, EVENT, "e1").id = `a${k}`)
+      );
+      // map 2: risk at 2010 over the forest left at 2010; the 2010-2020 events land on it
+      for (const [c, r] of all)
+        cellAt(
+          panels[1],
+          c,
+          r,
+          open1.has(key(c, r)) ? CLEARED : RISK[riskOf(open1, c, r)],
+          "m1c"
+        );
+      E2o.forEach(([c, r], k) => {
+        const e = cellAt(panels[1], c, r, EVENT, "e2", 5);
+        e.setAttribute("id", `b${k}`);
+        e.setAttribute("stroke", WHITE);
+        e.setAttribute("stroke-width", 2);
+      });
+      // map 3: risk at 2020 over the forest left at 2020
+      for (const [c, r] of all)
+        cellAt(
+          panels[2],
+          c,
+          r,
+          open2.has(key(c, r)) ? CLEARED : RISK[riskOf(open2, c, r)],
+          "m2c"
+        );
+      // the model between the maps (trained, then applied)
+      const model = (id, x) => {
+        const g = el(
+          "g",
+          { id, transform: `translate(${x} ${MY + (ROWS * C) / 2})` },
+          svg
+        );
+        el(
+          "circle",
+          { r: 24, fill: TRAIN, stroke: WHITE, "stroke-width": 3 },
+          g
+        );
+        el(
+          "path",
+          { d: CAP, fill: WHITE, transform: "translate(-15 -15) scale(1.25)" },
+          g
+        );
+        return g;
+      };
+      model("mod1", X[2010]);
+      model("mod2", X[2020]);
+      // the comparison under map 2 (predicted vs observed)
+      const ck = el(
+        "g",
+        {
+          id: "ck",
+          transform: `translate(${MX[1] + (COLS * C) / 2} ${
+            MY + ROWS * C + 36
+          })`,
+        },
+        svg
+      );
+      el("circle", { r: 20, fill: EVENT }, ck);
+      el(
+        "path",
+        {
+          d: SCATTER,
+          fill: WHITE,
+          transform: "translate(-13 -13) scale(1.0833)",
+        },
+        ck
+      );
+
+      // cursor ("today")
+      const cur = el("g", { id: "cur" }, svg);
+      el(
+        "circle",
+        { cx: 0, cy: AX, r: 10, fill: INK, stroke: WHITE, "stroke-width": 3 },
+        cur
+      );
+
+      // ---------------------------------------------------------------- initial state
+      const BANDS = ["#bCal", "#bVal", "#bHis", "#bFor"];
+      gsap.set(BANDS, { scaleX: 0, transformOrigin: "0% 50%" });
+      gsap.set("#iCal, #iVal, #iHis, #fArrow", { opacity: 0 });
+      gsap.set("#m1, #m2", { opacity: 0 });
+      gsap.set(".e1, .e2", {
+        opacity: 0,
+        scale: 0,
+        transformOrigin: "50% 50%",
+      });
+      gsap.set("#mod1, #mod2, #ck", {
+        opacity: 0,
+        scale: 0.3,
+        transformOrigin: "50% 50%",
+      });
+      gsap.set("#cur", { x: X[2000] });
+
+      const tl = gsap.timeline({ paused: true });
+      const pop = (sel, t, d = 0.3) =>
+        tl.to(
+          sel,
+          { opacity: 1, scale: 1, duration: d, ease: "back.out(2.2)" },
+          t
+        );
+      const flash = (sel, t) =>
+        tl.fromTo(
+          sel,
+          { scale: 1 },
+          {
+            scale: 1.25,
+            duration: 0.16,
+            repeat: 1,
+            yoyo: true,
+            transformOrigin: "50% 50%",
+          },
+          t
+        );
+      const run = (from, to, t, dur, band, events, tag) => {
+        tl.to("#cur", { x: X[to] || to, duration: dur, ease: "none" }, t);
+        tl.to(band, { scaleX: 1, duration: dur, ease: "none" }, t);
+        events.forEach((_, k) =>
+          pop(`#${tag}${k}`, t + 0.1 + (k / events.length) * (dur - 0.3), 0.22)
+        );
+      };
+      // 1. calibration: the 2000-2010 events
+      let t = 0.5;
+      run(2000, 2010, t, 2.4, "#bCal", E1o, "a");
+      tl.to("#iCal", { opacity: 1, duration: 0.3 }, t + 2.2);
+      // the model learns from them, then maps the risk at 2010
+      t = 3.2;
+      flash(".e1", t);
+      pop("#mod1", t + 0.2, 0.4);
+      tl.to("#m1", { opacity: 1, duration: 0.5 }, t + 0.8);
+      // 2. validation: the 2010-2020 events land on the 2010 map
+      t = 4.7;
+      run(2010, 2020, t, 2.4, "#bVal", E2o, "b");
+      t = 7.3;
+      flash(".e2", t);
+      tl.to("#iVal", { opacity: 1, duration: 0.3 }, t + 0.1);
+      pop("#ck", t + 0.2, 0.4);
+      // 3. trained again on 2000-2020, it maps the risk at 2020: the forecast
+      t = 8.1;
+      tl.to("#bHis", { scaleX: 1, duration: 0.6, ease: "power1.inOut" }, t);
+      tl.to("#iHis", { opacity: 1, duration: 0.3 }, t + 0.5);
+      flash(".e1, .e2", t + 0.6);
+      pop("#mod2", t + 0.8, 0.4);
+      tl.to("#m2", { opacity: 1, duration: 0.5 }, t + 1.2);
+      tl.to("#bFor", { scaleX: 1, duration: 0.5, ease: "power1.out" }, t + 1.4);
+      tl.to("#fArrow", { opacity: 1, duration: 0.3 }, t + 1.7);
+      tl.to(
+        "#cur",
+        { x: XEND - 40, duration: 0.9, ease: "power1.inOut" },
+        t + 1.4
+      );
+      // back to the start
+      const RS = 11.0,
+        RD = 0.5;
+      tl.to(BANDS, { scaleX: 0, duration: RD, ease: "power2.inOut" }, RS);
+      tl.to(
+        "#iCal, #iVal, #iHis, #fArrow, #m1, #m2",
+        { opacity: 0, duration: RD },
+        RS
+      );
+      tl.to(".e1, .e2", { opacity: 0, scale: 0, duration: RD }, RS);
+      tl.to("#mod1, #mod2, #ck", { opacity: 0, scale: 0.3, duration: RD }, RS);
+      tl.to(
+        "#cur",
+        { x: X[2000], duration: RD + 0.2, ease: "power2.inOut" },
+        RS
+      );
+      tl.set({}, {}, 12);
+      window.__timelines["main"] = tl;
+    </script>
+  </body>
+</html>

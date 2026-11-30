@@ -97,6 +97,7 @@ convention = "google"
 [tool.ruff.per-file-ignores]
 "*/__init__.py" = ["F403"] # unable to detect undefined names | hide internal structure
 "setup.py" = ["D100"] # nothing to see there
+"tools/**" = ["D", "E501", "RUF100"] # dev scripts that build the user guide
 
 [tool.codespell]
 # Real Spanish, French and Portuguese words in the message catalogues that
@@ -105,4 +106,12 @@ convention = "google"
 # "determine"). Extend this when adding a locale, after checking each hit is a
 # genuine word and not a real typo. "reencode" is ours: the identifier
 # reencode_in_place, which codespell reads as a misspelling of "re-encode".
-ignore-words-list = "absolue,absorve,ajustement,alignement,ans,anual,aplicable,approche,attendent,bloc,bord,celles,clases,classe,complet,considere,conter,continuos,continus,convient,eles,erro,espaces,exemple,existant,explicite,fixe,fonction,formule,formules,garantie,gere,groupe,groupes,hace,historial,incluse,initiales,interprete,itens,limite,medias,mesure,mesures,momento,nome,nomes,pares,persistant,posible,projet,projets,reencode,relie,requiere,ressource,ser,somme,termine,termo,transforme,valide,vetor"
+# The guide's translations are checked by their translators, not by an English
+# dictionary. "inout" is GSAP's easing suffix (power2.inOut) in the animations.
+skip = "doc/_locale/*,doc/es.rst,doc/fr.rst,doc/pt.rst"
+ignore-words-list = "inout,absolue,absorve,ajustement,alignement,ans,anual,aplicable,approche,attendent,bloc,bord,celles,clases,classe,complet,considere,conter,continuos,continus,convient,eles,erro,espaces,exemple,existant,explicite,fixe,fonction,formule,formules,garantie,gere,groupe,groupes,hace,historial,incluse,initiales,interprete,itens,limite,medias,mesure,mesures,momento,nome,nomes,pares,persistant,posible,projet,projets,reencode,relie,requiere,ressource,ser,somme,termine,termo,transforme,valide,vetor"
+
+[tool.doc8]
+# docs.sepal.io takes the guide as one file per language, one paragraph per
+# line, kept line-for-line in step across languages.
+ignore-path-errors = ["doc/en.rst;D001", "doc/es.rst;D001", "doc/fr.rst;D001", "doc/pt.rst;D001"]

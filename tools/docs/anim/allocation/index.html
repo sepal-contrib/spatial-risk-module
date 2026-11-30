@@ -1,0 +1,419 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=960, height=540" />
+    <title>Deforestation allocation</title>
+    <script src="https://cdn.jsdelivr.net/npm/gsap@3.14.2/dist/gsap.min.js"></script>
+    <style>
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        width: 960px;
+        height: 540px;
+        overflow: hidden;
+        background: #f7f8f6;
+      }
+      #root {
+        position: relative;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: #f7f8f6;
+      }
+      #stage {
+        position: absolute;
+        inset: 0;
+      }
+      #stage svg {
+        display: block;
+        width: 960px;
+        height: 540px;
+      }
+    </style>
+  </head>
+  <body>
+    <div
+      id="root"
+      data-composition-id="main"
+      data-start="0"
+      data-duration="11"
+      data-width="960"
+      data-height="540"
+    >
+      <div id="stage"></div>
+    </div>
+    <script>
+      // Allocation (doc "Tools > Deforestation allocation > How the figures are computed"):
+      // the expected jurisdictional deforestation D is shared among the risk classes in
+      // proportion to rate x forest pixel count; each class then has a density per pixel
+      // (a dot here, its area = the density). A project's figure is the sum of the densities
+      // of its pixels: count per class x density of the class.
+      const INK = "#202124",
+        RULE = "#9aa0a6",
+        LINE = "#dadce0",
+        WHITE = "#ffffff",
+        CLEARED = "#e6e1d3",
+        EVENT = "#7b2cbf",
+        RISK = ["#fde68a", "#fbbf24", "#f97316", "#d62828"]; // low -> high
+      const NS = "http://www.w3.org/2000/svg";
+      const el = (tag, attrs, parent) => {
+        const e = document.createElementNS(NS, tag);
+        for (const k in attrs) e.setAttribute(k, attrs[k]);
+        if (parent) parent.appendChild(e);
+        return e;
+      };
+      const svg = el(
+        "svg",
+        { viewBox: "0 0 960 540" },
+        document.getElementById("stage")
+      );
+      const rnd = (c, r, s) => {
+        const v = Math.sin(c * 127.1 + r * 311.7 + s * 74.7) * 43758.5453;
+        return v - Math.floor(v);
+      };
+      const inPoly = (poly, x, y) => {
+        let hit = false;
+        for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+          const [xi, yi] = poly[i],
+            [xj, yj] = poly[j];
+          if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi)
+            hit = !hit;
+        }
+        return hit;
+      };
+
+      // ---------------------------------------------------------------- the jurisdiction
+      const COLS = 20,
+        ROWS = 16,
+        C = 18,
+        MX = 50,
+        MY = 130;
+      const JUR = [
+        [1, 2],
+        [8, 0.3],
+        [16, 1],
+        [19.7, 5],
+        [19, 12],
+        [14, 15.7],
+        [6, 15.2],
+        [0.3, 11],
+      ].map(([c, r]) => [MX + c * C, MY + r * C]);
+      const PRJ = [
+        [6.4, 6.6],
+        [11.6, 5.8],
+        [12.8, 9.8],
+        [9.6, 12.4],
+        [5.8, 10.6],
+      ].map(([c, r]) => [MX + c * C, MY + r * C]);
+      const cleared = (c, r) =>
+        Math.hypot(c - 4, r - 6) < 2.6 ||
+        Math.hypot(c - 15, r - 12) < 2.2 ||
+        (r === 8 && c < 9);
+      const px = [];
+      for (let r = 0; r < ROWS; r++)
+        for (let c = 0; c < COLS; c++) {
+          const x = MX + c * C + C / 2,
+            y = MY + r * C + C / 2;
+          if (!inPoly(JUR, x, y)) continue;
+          px.push({ c, r, x, y, f: !cleared(c, r), inP: inPoly(PRJ, x, y) });
+        }
+      // the risk classes: ranked by closeness to the clearings, in set pixel counts
+      const open = px.filter((p) => !p.f);
+      const forest = px.filter((p) => p.f);
+      forest.forEach((p) => {
+        p.s =
+          Math.min(...open.map((q) => Math.hypot(q.c - p.c, q.r - p.r))) +
+          1.4 * rnd(p.c, p.r, 2);
+      });
+      forest.sort((a, b) => a.s - b.s);
+      const QUOTA = [0.14, 0.22, 0.3]; // red, orange, amber; the rest is the lowest class
+      let at = 0;
+      [3, 2, 1].forEach((k, i) => {
+        const n = Math.round(QUOTA[i] * forest.length);
+        forest.slice(at, at + n).forEach((p) => (p.k = k));
+        at += n;
+      });
+      forest.slice(at).forEach((p) => (p.k = 0));
+      // D = 20 units; class shares (rate x pixel count) of 10, 6, 3 and 1 units
+      const D = 20,
+        SHARE = [1, 3, 6, 10];
+      const n = [0, 1, 2, 3].map((k) => forest.filter((p) => p.k === k).length);
+      const dens = SHARE.map((u, k) => u / n[k]); // units per pixel, per class
+      const A = forest.filter((p) => p.inP).reduce((a, p) => a + dens[p.k], 0); // the project's units
+
+      const defs = el("defs", {}, svg);
+      el(
+        "polygon",
+        { points: JUR.map((q) => q.join(",")).join(" ") },
+        el("clipPath", { id: "jur" }, defs)
+      );
+      const gMap = el("g", { "clip-path": "url(#jur)" }, svg);
+      for (const p of px)
+        el(
+          "rect",
+          {
+            x: p.x - C / 2 + 0.5,
+            y: p.y - C / 2 + 0.5,
+            width: C - 1,
+            height: C - 1,
+            fill: p.f ? RISK[p.k] : CLEARED,
+          },
+          gMap
+        );
+      el(
+        "polygon",
+        {
+          points: JUR.map((q) => q.join(",")).join(" "),
+          fill: "none",
+          stroke: INK,
+          "stroke-width": 3.5,
+          "stroke-linejoin": "round",
+        },
+        svg
+      );
+      const prj = el(
+        "polygon",
+        {
+          id: "prj",
+          points: PRJ.map((q) => q.join(",")).join(" "),
+          fill: WHITE,
+          "fill-opacity": 0.5,
+          stroke: INK,
+          "stroke-width": 4,
+          "stroke-linejoin": "round",
+        },
+        svg
+      );
+      // density dots: area proportional to the density of the class
+      const RMAX = 5.5,
+        dmax = Math.max(...dens);
+      const gDots = el("g", {}, svg);
+      forest.forEach((p, i) => {
+        p.id = `dot${i}`;
+        el(
+          "circle",
+          {
+            id: p.id,
+            class: `k${p.k}${p.inP ? " inp" : ""}`,
+            cx: p.x,
+            cy: p.y,
+            r: RMAX * Math.sqrt(dens[p.k] / dmax),
+            fill: EVENT,
+          },
+          gDots
+        );
+      });
+
+      // ---------------------------------------------------------------- the stacks
+      const UW = 52,
+        UH = 11,
+        UP = 14,
+        BASE = 440;
+      const stackX = 560,
+        prjX = 830;
+      const gD = el("g", {}, svg);
+      // where the units were: D stays readable once shared out
+      for (let u = 0; u < D; u++)
+        el(
+          "rect",
+          {
+            x: stackX + 1,
+            y: BASE - (u + 1) * UP + 1,
+            width: UW - 2,
+            height: UH - 2,
+            rx: 2,
+            fill: "none",
+            stroke: LINE,
+            "stroke-width": 2,
+          },
+          gD
+        );
+      el(
+        "line",
+        {
+          x1: stackX - 14,
+          y1: BASE + 4,
+          x2: stackX + UW + 14,
+          y2: BASE + 4,
+          stroke: INK,
+          "stroke-width": 3,
+        },
+        svg
+      );
+      for (let u = 0; u < D; u++)
+        el(
+          "rect",
+          {
+            id: `u${u}`,
+            x: stackX,
+            y: BASE - (u + 1) * UP,
+            width: UW,
+            height: UH,
+            rx: 2.5,
+            fill: EVENT,
+          },
+          gD
+        );
+      // the project's stack: whole units plus the last part of one, revealed from the bottom
+      el(
+        "line",
+        {
+          x1: prjX - 14,
+          y1: BASE + 4,
+          x2: prjX + UW + 14,
+          y2: BASE + 4,
+          stroke: INK,
+          "stroke-width": 3,
+        },
+        svg
+      );
+      const cp = el("clipPath", { id: "fill" }, defs);
+      const level = el(
+        "rect",
+        { id: "level", x: prjX - 4, y: BASE, width: UW + 8, height: 0 },
+        cp
+      );
+      const gP = el("g", { "clip-path": "url(#fill)" }, svg);
+      for (let u = 0; u < Math.ceil(A); u++)
+        el(
+          "rect",
+          {
+            x: prjX,
+            y: BASE - (u + 1) * UP,
+            width: UW,
+            height: UH,
+            rx: 2.5,
+            fill: EVENT,
+          },
+          gP
+        );
+      // the project's outline as its stack's key
+      const key = el(
+        "g",
+        { id: "key", transform: `translate(${prjX + UW / 2} ${BASE + 40})` },
+        svg
+      );
+      el(
+        "polygon",
+        {
+          points: "-22,-8 -6,-16 20,-10 14,12 -18,10",
+          fill: WHITE,
+          stroke: INK,
+          "stroke-width": 3.5,
+          "stroke-linejoin": "round",
+        },
+        key
+      );
+      const keyJ = el(
+        "g",
+        { transform: `translate(${stackX + UW / 2} ${BASE + 40})` },
+        svg
+      );
+      el(
+        "polygon",
+        {
+          points: "-26,-12 0,-18 24,-10 26,10 4,18 -24,12",
+          fill: WHITE,
+          stroke: INK,
+          "stroke-width": 3.5,
+          "stroke-linejoin": "round",
+        },
+        keyJ
+      );
+      // the level of a stack holding v units, from the bottom (whole units fill their own height)
+      const lv = (v) => {
+        const f = v % 1,
+          h = Math.floor(v) * UP + (f > 0 ? UP - UH + f * UH : 0);
+        return { attr: { y: BASE - h, height: h } };
+      };
+
+      // ---------------------------------------------------------------- initial state
+      gsap.set("[id^=dot]", {
+        opacity: 0,
+        scale: 0,
+        transformOrigin: "50% 50%",
+      });
+      gsap.set("#prj, #key", { opacity: 0 });
+
+      const tl = gsap.timeline({ paused: true });
+      // D is shared among the classes: 10, 6, 3, 1 units from the highest class down;
+      // each class's units spread over its pixels as its density
+      let u = D - 1,
+        t = 0.8;
+      [3, 2, 1, 0].forEach((k) => {
+        const cls = forest.filter((p) => p.k === k);
+        const cx = cls.reduce((a, p) => a + p.x, 0) / cls.length,
+          cy = cls.reduce((a, p) => a + p.y, 0) / cls.length;
+        for (let i = 0; i < SHARE[k]; i++, u--) {
+          const ti = t + i * 0.05;
+          tl.to(
+            `#u${u}`,
+            {
+              x: cx - stackX - UW / 2,
+              y: cy - (BASE - (u + 1) * UP) - UH / 2,
+              duration: 0.5,
+              ease: "power2.in",
+            },
+            ti
+          );
+          tl.to(`#u${u}`, { opacity: 0, duration: 0.12 }, ti + 0.45);
+        }
+        tl.to(
+          `.k${k}`,
+          {
+            opacity: 1,
+            scale: 1,
+            duration: 0.25,
+            ease: "back.out(2)",
+            stagger: { each: 0.35 / cls.length, from: "random" },
+          },
+          t + 0.5 + SHARE[k] * 0.05
+        );
+        t += 0.55 + SHARE[k] * 0.05 + 0.15;
+      });
+      // the project: its pixels' densities are counted off into its stack
+      t = 4.7;
+      tl.to("#prj, #key", { opacity: 1, duration: 0.4 }, t);
+      const mine = forest.filter((p) => p.inP).sort((a, b) => b.k - a.k);
+      let acc = 0;
+      mine.forEach((p, i) => {
+        const ti = t + 0.7 + i * (1.8 / mine.length);
+        tl.to(
+          `#${p.id}`,
+          {
+            attr: { cx: prjX + UW / 2, cy: BASE - acc * UP - UH / 2 },
+            duration: 0.45,
+            ease: "power2.in",
+          },
+          ti
+        );
+        tl.to(`#${p.id}`, { opacity: 0, duration: 0.08 }, ti + 0.42);
+        acc += dens[p.k];
+        tl.to("#level", { ...lv(acc), duration: 0.08 }, ti + 0.45);
+      });
+      // back to the start
+      const RS = 10.0,
+        RD = 0.6;
+      tl.to("[id^=dot], #prj, #key", { opacity: 0, duration: RD }, RS);
+      tl.to("#level", { attr: { y: BASE, height: 0 }, duration: RD }, RS);
+      for (let i = 0; i < D; i++) {
+        tl.set(`#u${i}`, { x: 0, y: -30 }, RS);
+        tl.to(
+          `#u${i}`,
+          { opacity: 1, y: 0, duration: 0.3, ease: "power2.out" },
+          RS + 0.1 + i * 0.02
+        );
+      }
+      forest.forEach((p) =>
+        tl.set(`#${p.id}`, { attr: { cx: p.x, cy: p.y }, scale: 0 }, RS + RD)
+      );
+      tl.set({}, {}, 11);
+      window.__timelines["main"] = tl;
+    </script>
+  </body>
+</html>

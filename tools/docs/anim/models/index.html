@@ -1,0 +1,439 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=960, height=540" />
+    <title>Benchmark and moving window</title>
+    <script src="https://cdn.jsdelivr.net/npm/gsap@3.14.2/dist/gsap.min.js"></script>
+    <style>
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        width: 960px;
+        height: 540px;
+        overflow: hidden;
+        background: #f7f8f6;
+      }
+      #root {
+        position: relative;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: #f7f8f6;
+      }
+      #stage {
+        position: absolute;
+        inset: 0;
+      }
+      #stage svg {
+        display: block;
+        width: 960px;
+        height: 540px;
+      }
+    </style>
+  </head>
+  <body>
+    <div
+      id="root"
+      data-composition-id="main"
+      data-start="0"
+      data-duration="12"
+      data-width="960"
+      data-height="540"
+    >
+      <div id="stage"></div>
+    </div>
+    <script>
+      // The two JNR models (doc "Method and background > The models"), on the same forest:
+      // left, Benchmark: forest split into classes of distance to the forest edge, with limits
+      // in a geometric series (1, 2, 4 cells, then beyond); each class gets the share of its
+      // forest lost in the period. Right, Moving Window: each forest cell gets the share of
+      // forest lost in the square window around it (5 x 5 cells here).
+      const INK = "#202124",
+        RULE = "#9aa0a6",
+        LINE = "#dadce0",
+        WHITE = "#ffffff",
+        FOREST = "#2e7d32",
+        CLEARED = "#e6e1d3",
+        EVENT = "#7b2cbf",
+        RISK = ["#fde68a", "#fbbf24", "#f97316", "#d62828"]; // low -> high
+      const NS = "http://www.w3.org/2000/svg";
+      const el = (tag, attrs, parent) => {
+        const e = document.createElementNS(NS, tag);
+        for (const k in attrs) e.setAttribute(k, attrs[k]);
+        if (parent) parent.appendChild(e);
+        return e;
+      };
+      const svg = el(
+        "svg",
+        { viewBox: "0 0 960 540" },
+        document.getElementById("stage")
+      );
+      const rnd = (c, r, s) => {
+        const v = Math.sin(c * 127.1 + r * 311.7 + s * 74.7) * 43758.5453;
+        return v - Math.floor(v);
+      };
+
+      // ---------------------------------------------------------------- the forest patch
+      const COLS = 14,
+        ROWS = 11,
+        C = 22,
+        W = COLS * C,
+        H = ROWS * C;
+      const cleared = (c, r) =>
+        c <= 1 + (r >= 4 && r <= 7 ? 2 : 0) ||
+        (r >= 9 && c <= 6) ||
+        (c >= 11 && r <= 1);
+      const all = [];
+      for (let r = 0; r < ROWS; r++)
+        for (let c = 0; c < COLS; c++) all.push([c, r]);
+      const open = all.filter(([c, r]) => cleared(c, r));
+      const dist = (c, r) =>
+        Math.min(...open.map(([a, b]) => Math.hypot(a - c, b - r)));
+      const forest = all.filter(([c, r]) => !cleared(c, r));
+      const D = new Map(forest.map(([c, r]) => [`${c},${r}`, dist(c, r)]));
+      // Benchmark: distance classes, limits 1, 2, 4 cells (geometric), then beyond
+      const LIM = [1.1, 2.1, 4.1, 99];
+      const bandOf = (d) => LIM.findIndex((l) => d < l);
+      // the period's events: a set share of each class, falling with the distance to the edge
+      const SHARE = [0.4, 0.18, 0.07, 0.025];
+      const isEvent = new Set();
+      LIM.forEach((_, b) => {
+        const f = forest
+          .filter(([c, r]) => bandOf(D.get(`${c},${r}`)) === b)
+          .sort((p, q) => rnd(p[0], p[1], 3) - rnd(q[0], q[1], 3));
+        f.slice(0, Math.max(1, Math.round(SHARE[b] * f.length))).forEach(
+          ([c, r]) => isEvent.add(`${c},${r}`)
+        );
+      });
+      const rateClass = (x) => (x > 0.3 ? 3 : x > 0.12 ? 2 : x > 0.04 ? 1 : 0);
+      const bandRate = LIM.map((_, b) => {
+        const f = forest.filter(([c, r]) => bandOf(D.get(`${c},${r}`)) === b);
+        return f.filter(([c, r]) => isEvent.has(`${c},${r}`)).length / f.length;
+      });
+      // Moving Window: the share of lost forest in the 5 x 5 window
+      const HALF = 2;
+      const winRate = (c, r) => {
+        let f = 0,
+          e = 0;
+        for (let j = r - HALF; j <= r + HALF; j++)
+          for (let i = c - HALF; i <= c + HALF; i++) {
+            if (i < 0 || j < 0 || i >= COLS || j >= ROWS || cleared(i, j))
+              continue;
+            f++;
+            if (isEvent.has(`${i},${j}`)) e++;
+          }
+        return f ? e / f : 0;
+      };
+
+      // ---------------------------------------------------------------- two panels
+      const PY = 74,
+        PX = [96, 556];
+      const defs = el("defs", {}, svg);
+      PX.forEach((px, p) => {
+        el(
+          "rect",
+          {
+            x: px - 4,
+            y: PY - 4,
+            width: W + 8,
+            height: H + 8,
+            rx: 6,
+            fill: WHITE,
+            stroke: RULE,
+            "stroke-width": 2,
+          },
+          svg
+        );
+        const g = el("g", { id: `p${p}` }, svg);
+        for (const [c, r] of all) {
+          const f = cleared(c, r);
+          const e = el(
+            "rect",
+            {
+              x: px + c * C + 1,
+              y: PY + r * C + 1,
+              width: C - 2,
+              height: C - 2,
+              rx: 2,
+              fill: f ? CLEARED : FOREST,
+            },
+            g
+          );
+          if (!f) {
+            e.id = `c${p}_${c}_${r}`;
+            e.setAttribute("class", `fc${p}`);
+          }
+        }
+        for (const k of isEvent) {
+          const [c, r] = k.split(",").map(Number);
+          el(
+            "rect",
+            {
+              x: px + c * C + 5,
+              y: PY + r * C + 5,
+              width: C - 10,
+              height: C - 10,
+              rx: 2,
+              fill: EVENT,
+              stroke: WHITE,
+              "stroke-width": 2,
+            },
+            g
+          );
+        }
+        const cp = el("clipPath", { id: `clip${p}` }, defs);
+        el("rect", { x: px, y: PY, width: W, height: H }, cp);
+      });
+      // panel symbols: distance bands from an edge (left), a square window (right)
+      const sym = el("g", {}, svg);
+      const s0 = el(
+        "g",
+        { transform: `translate(${PX[0] + W / 2} ${PY - 34})` },
+        sym
+      );
+      el("rect", { x: -40, y: -12, width: 6, height: 24, fill: INK }, s0);
+      RISK.slice()
+        .reverse()
+        .forEach((col, i) =>
+          el(
+            "rect",
+            { x: -32 + i * 18, y: -12, width: 16, height: 24, fill: col },
+            s0
+          )
+        );
+      const s1 = el(
+        "g",
+        { transform: `translate(${PX[1] + W / 2} ${PY - 34})` },
+        sym
+      );
+      for (let j = 0; j < 3; j++)
+        for (let i = 0; i < 3; i++)
+          el(
+            "rect",
+            {
+              x: -18 + i * 12,
+              y: -18 + j * 12,
+              width: 11,
+              height: 11,
+              fill: i === 1 && j === 1 ? RISK[2] : "#c8e6c9",
+            },
+            s1
+          );
+      el(
+        "rect",
+        {
+          x: -20,
+          y: -20,
+          width: 40,
+          height: 40,
+          fill: "none",
+          stroke: INK,
+          "stroke-width": 3,
+        },
+        s1
+      );
+
+      // Benchmark: the rate of each distance class, as bars under the left panel
+      const BX = PX[0] + 34,
+        BY = PY + H + 150,
+        BW = 50,
+        BG = 22,
+        BMAX = 110;
+      el(
+        "line",
+        {
+          x1: BX - 12,
+          y1: BY,
+          x2: BX + 4 * (BW + BG) + 6,
+          y2: BY,
+          stroke: INK,
+          "stroke-width": 2.5,
+        },
+        svg
+      );
+      el(
+        "path",
+        {
+          d: `M${BX + 4 * (BW + BG) + 6} ${BY - 7}L${
+            BX + 4 * (BW + BG) + 20
+          } ${BY}L${BX + 4 * (BW + BG) + 6} ${BY + 7}Z`,
+          fill: INK,
+        },
+        svg
+      );
+      el(
+        "rect",
+        { x: BX - 20, y: BY - BMAX - 6, width: 6, height: BMAX + 6, fill: INK },
+        svg
+      ); // the forest edge
+      const vmax = Math.max(...bandRate);
+      bandRate.forEach((v, b) => {
+        el(
+          "rect",
+          {
+            id: `bar${b}`,
+            x: BX + b * (BW + BG),
+            y: BY - Math.max(4, (v / vmax) * BMAX),
+            width: BW,
+            height: Math.max(4, (v / vmax) * BMAX),
+            rx: 3,
+            fill: RISK[rateClass(v)],
+          },
+          svg
+        );
+      });
+      // Moving Window key under the right panel: a window's share of lost forest gives its colour
+      [0, 4, 9].forEach((n, k) => {
+        const g = el(
+          "g",
+          { transform: `translate(${PX[1] + 6 + k * 108} ${PY + H + 72})` },
+          svg
+        );
+        const pick = new Set([12, 6, 18, 8, 16, 2, 22, 10, 14].slice(0, n));
+        for (let j = 0; j < 5; j++)
+          for (let i = 0; i < 5; i++)
+            el(
+              "rect",
+              {
+                x: i * 9,
+                y: j * 9,
+                width: 8,
+                height: 8,
+                fill: pick.has(j * 5 + i) ? EVENT : FOREST,
+              },
+              g
+            );
+        el(
+          "rect",
+          {
+            x: -2,
+            y: -2,
+            width: 48,
+            height: 48,
+            fill: "none",
+            stroke: INK,
+            "stroke-width": 2.5,
+          },
+          g
+        );
+        el(
+          "path",
+          {
+            d: "M51 22H63M58 16L64 22L58 28",
+            fill: "none",
+            stroke: INK,
+            "stroke-width": 2.5,
+            "stroke-linecap": "round",
+            "stroke-linejoin": "round",
+          },
+          g
+        );
+        el(
+          "rect",
+          {
+            x: 68,
+            y: 11,
+            width: 22,
+            height: 22,
+            rx: 3,
+            fill: RISK[rateClass(n / 25)],
+          },
+          g
+        );
+      });
+      // Moving Window: the window
+      const win = el("g", { id: "win", "clip-path": "url(#clip1)" }, svg);
+      const WS = (2 * HALF + 1) * C;
+      const winBox = el("g", { id: "winbox" }, win);
+      el(
+        "rect",
+        {
+          x: -WS / 2,
+          y: -WS / 2,
+          width: WS,
+          height: WS,
+          fill: WHITE,
+          "fill-opacity": 0.28,
+          stroke: INK,
+          "stroke-width": 4,
+        },
+        winBox
+      );
+      el(
+        "rect",
+        {
+          x: -C / 2,
+          y: -C / 2,
+          width: C,
+          height: C,
+          fill: "none",
+          stroke: INK,
+          "stroke-width": 2.5,
+        },
+        winBox
+      );
+
+      // ---------------------------------------------------------------- initial state
+      gsap.set("[id^=bar]", { scaleY: 0, transformOrigin: "50% 100%" });
+      gsap.set("#win", { opacity: 0 });
+      const cx = (c) => PX[1] + c * C + C / 2,
+        cy = (r) => PY + r * C + C / 2;
+      gsap.set("#winbox", { x: cx(0), y: cy(0) });
+
+      const tl = gsap.timeline({ paused: true });
+      // Benchmark: the classes light up from the edge inwards; each takes its observed rate
+      let t = 0.6;
+      LIM.forEach((_, b) => {
+        const sel = forest
+          .filter(([c, r]) => bandOf(D.get(`${c},${r}`)) === b)
+          .map(([c, r]) => `#c0_${c}_${r}`)
+          .join(",");
+        // instant colour switches keep the GIF palette clean
+        tl.set(sel, { attr: { stroke: INK, "stroke-width": 3 } }, t);
+        tl.set(sel, { attr: { fill: RISK[rateClass(bandRate[b])] } }, t + 0.3);
+        tl.set(sel, { attr: { stroke: "none" } }, t + 0.6);
+        tl.to(
+          `#bar${b}`,
+          { scaleY: 1, duration: 0.45, ease: "power2.out" },
+          t + 0.3
+        );
+        t += 0.75;
+      });
+      // Moving Window: the window slides over every cell; each forest cell takes its window's share
+      t = 4.0;
+      tl.to("#win", { opacity: 1, duration: 0.25 }, t - 0.3);
+      const ROW = 0.38;
+      for (let r = 0; r < ROWS; r++) {
+        const t0 = t + r * ROW;
+        tl.set("#winbox", { x: cx(0), y: cy(r) }, t0);
+        tl.to(
+          "#winbox",
+          { x: cx(COLS - 1), duration: ROW - 0.02, ease: "none" },
+          t0
+        );
+        for (let c = 0; c < COLS; c++) {
+          if (cleared(c, r)) continue;
+          tl.set(
+            `#c1_${c}_${r}`,
+            { attr: { fill: RISK[rateClass(winRate(c, r))] } },
+            t0 + (c / (COLS - 1)) * (ROW - 0.02)
+          );
+        }
+      }
+      tl.to("#win", { opacity: 0, duration: 0.3 }, t + ROWS * ROW + 0.1);
+      // back to the start
+      const RS = 10.9,
+        RD = 0.6;
+      tl.set(".fc0, .fc1", { attr: { fill: FOREST } }, RS + RD / 2);
+      tl.to("[id^=bar]", { scaleY: 0, duration: RD }, RS);
+      tl.set("#winbox", { x: cx(0), y: cy(0) }, RS);
+      tl.set({}, {}, 12);
+      window.__timelines["main"] = tl;
+    </script>
+  </body>
+</html>
