@@ -100,6 +100,15 @@
       "grid_reason_raster_type": "Outdated: the raster type changed since it was harmonized",
       "grid_reason_categories": "Outdated: its categories are missing (harmonized by an older version)",
       "processing_steps": "Processing steps",
+      "resampling_method": {
+        "nearest": "Nearest neighbour",
+        "bilinear": "Bilinear"
+      },
+      "step": {
+        "reprojected": "Reprojection",
+        "reprojected_matched": "Reprojection onto the reference grid",
+        "rasterized": "Rasterization"
+      },
       "operation": "Operation",
       "inputs": "Input layers",
       "years": "Years",

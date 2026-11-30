@@ -103,7 +103,7 @@
       "bands_loading": "Leyendo las bandas…",
       "bands_failed": "No se pudieron leer las bandas: {error}",
       "custom_raster_type_label": "Tipo de ráster",
-      "custom_raster_type_hint": "continuous = valores medidos (p. ej. elevación); categorical = clases o máscaras 0/1.",
+      "custom_raster_type_hint": "Continuo = valores medidos (p. ej. elevación); Categórico = clases o máscaras 0/1.",
       "ramp_label": "Rampa de color (de bajo a alto)",
       "ramp_invert_label": "Invertir rampa",
       "ramp_default": "Predeterminado",

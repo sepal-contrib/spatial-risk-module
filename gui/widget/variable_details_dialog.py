@@ -14,7 +14,7 @@ import solara
 
 from gui.i18n import t
 from gui.scripts.predefined import entry_for_variable, param_rows
-from gui.scripts.variable_labels import year_label
+from gui.scripts.variable_labels import raster_type_label, year_label
 from gui.widget.details_fields import ro_field
 from gui.widget.variable_list import derived_source_key
 from spatialrisk.harmonization import (
@@ -53,6 +53,26 @@ def _plain(value):
     return getattr(value, "value", value)
 
 
+def _method_text(method) -> str:
+    """A resampling method's translated name; an unlisted one as stored."""
+    method = "nearest" if method == "near" else str(method)
+    if method in ("nearest", "bilinear"):
+        return t(_K + "resampling_method." + method)
+    return method
+
+
+def _steps_text(var) -> Optional[List[str]]:
+    """The translated processing steps of ``var``; an unknown step as stored."""
+    names = {
+        "reprojected": _K + "step.reprojected",
+        "reprojected_matched": _K + "step.reprojected_matched",
+        "rasterized": _K + "step.rasterized",
+        **{op: f"tiles.postprocess.op_label_{op}" for op in _LAYER_OPS},
+    }
+    steps = getattr(var, "processing_history", None) or []
+    return [t(names[s]) if s in names else s for s in steps] or None
+
+
 def resampling_label(raw, output) -> Optional[str]:
     """The resampling method of a harmonized layer.
 
@@ -63,7 +83,7 @@ def resampling_label(raw, output) -> Optional[str]:
     """
     stored = getattr(output, "resampling", None) if output is not None else None
     if stored:
-        return str(stored)
+        return _method_text(stored)
     if _plain(getattr(raw, "data_type", None)) == "vector":
         return None
     raster_type = _plain(
@@ -73,8 +93,15 @@ def resampling_label(raw, output) -> Optional[str]:
     )
     method = DEFAULT_RESAMPLING.get(raster_type)
     if method is None:
-        return t(_K + "resampling_default_untyped", method=FALLBACK_RESAMPLING)
-    return t(_K + "resampling_default", method=method, raster_type=raster_type)
+        return t(
+            _K + "resampling_default_untyped",
+            method=_method_text(FALLBACK_RESAMPLING),
+        )
+    return t(
+        _K + "resampling_default",
+        method=_method_text(method),
+        raster_type=raster_type_label(raster_type).lower(),
+    )
 
 
 def matches_reference_grid(key, raw, output, status):
@@ -118,7 +145,7 @@ def harmonized_details(project, key, status=None) -> Optional[VariableDetails]:
         (t(_K + "matches_grid"), matches_reference_grid(key, raw, output, status)),
         (
             t(_K + "processing_steps"),
-            list(getattr(output, "processing_history", None) or []) or None,
+            _steps_text(output),
         ),
         (t(_K + "file_path"), str(path) if path else None),
     ]
@@ -193,7 +220,7 @@ def derived_details(project, key) -> Optional[VariableDetails]:
         (t(_K + "years"), years or None),
         (
             t(_K + "processing_steps"),
-            list(getattr(product, "processing_history", None) or []) or None,
+            _steps_text(product),
         ),
         (t(_K + "file_path"), str(path) if path else None),
     ]

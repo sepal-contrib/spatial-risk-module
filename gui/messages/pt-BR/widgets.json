@@ -100,6 +100,15 @@
       "grid_reason_raster_type": "Desatualizada: o tipo de raster mudou desde a harmonização",
       "grid_reason_categories": "Desatualizada: faltam suas categorias (harmonizada por uma versão anterior)",
       "processing_steps": "Etapas de processamento",
+      "resampling_method": {
+        "nearest": "Vizinho mais próximo",
+        "bilinear": "Bilinear"
+      },
+      "step": {
+        "reprojected": "Reprojeção",
+        "reprojected_matched": "Reprojeção para a grade de referência",
+        "rasterized": "Rasterização"
+      },
       "operation": "Operação",
       "inputs": "Camadas de entrada",
       "years": "Anos",

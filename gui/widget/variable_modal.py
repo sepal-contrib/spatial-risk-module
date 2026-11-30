@@ -40,6 +40,7 @@ from gui.scripts.predefined_variables import (
     default_param_values,
     param_specs,
 )
+from gui.scripts.variable_labels import raster_type_label
 from gui.widget.artifact_name_field import ArtifactNameField
 from gui.widget.band_select import (
     band_choices,
@@ -318,7 +319,13 @@ def VariableModal(
     invert, set_invert = solara.use_state(False)
     vmin, set_vmin = solara.use_state("")
     vmax, set_vmax = solara.use_state("")
-    seed = vc.default_classes(t("legend.class.absent"), t("legend.class.present"))
+    # label_key keeps the names translated: the state outlives a language switch.
+    seed = [
+        vc.make(c["value"], c["color"], t(k), label_key=k)
+        for c, k in zip(
+            vc.default_classes(), ("legend.class.absent", "legend.class.present")
+        )
+    ]
     classes, set_classes = solara.use_state(seed)
     # A predefined layer's display style: the fields, seeded from the catalogue
     # default or the saved override, and whether the user changed them since.
@@ -1163,7 +1170,7 @@ def _render_predefined_fields(
         param_block(s for s in basic if s.get("after_year"))
         rv.TextField(
             label=t("vars.modal.predefined_raster_type_label"),
-            v_model=cat["raster_type"],
+            v_model=raster_type_label(cat["raster_type"]),
             dense=True,
             outlined=True,
             disabled=True,
@@ -1626,7 +1633,10 @@ def _render_custom_fields(
     if var_type in ("LocalRasterVar", "GEEVar"):
         rv.Select(
             label=t("vars.modal.custom_raster_type_label"),
-            items=[r.value for r in RasterType],
+            items=[
+                {"text": raster_type_label(r.value), "value": r.value}
+                for r in RasterType
+            ],
             v_model=raster_type,
             on_v_model=set_raster_type,
             dense=True,
