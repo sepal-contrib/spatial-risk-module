@@ -603,6 +603,30 @@ def _defrate_per_cat(**kwargs):
     return rmj.deforrate.defrate_per_cat(**kwargs)
 
 
+def _defrate_for(pred, *, riskmap_file, **kwargs):
+    """Per-category rate table for scoring *pred* against the given truth.
+
+    JNR pixels are ``class * 1000 + district id``: labels, not the 1..65535
+    risk scale ``defrate_per_cat`` assumes. JNR is scored with the per-class
+    rates of its own table (written by ``JNRBenchmarkModel.apply``),
+    quantity-adjusted to the truth, as the JNR benchmark validates. Only JNR
+    runs record ``defrate_path``; imported maps never do and stay on the scale.
+    """
+    table = getattr(pred, "defrate_path", None)
+    if pred.model_key.split("_")[0] != "jnr" or not table:
+        return _defrate_per_cat(riskmap_file=riskmap_file, **kwargs)
+    if not Path(table).exists():
+        raise ValueError(
+            f"Rate table of JNR prediction '{pred.model_key}' is missing "
+            f"({table}). Re-run inference to recreate it."
+        )
+    from spatialrisk import rmj
+
+    return rmj.deforrate.defrate_per_class(
+        vulnerability_file=riskmap_file, deforate_model=table, **kwargs
+    )
+
+
 def resolve_layers(project, pred, forest_file=None):
     """Recover the two binary layers + time interval from the prediction's dataset.
 
@@ -676,7 +700,8 @@ def evaluate_prediction(project, pred, csizes=(300,), recompute_defrate=True):
 
     defrate_csv = period_dir / f"defrate_cat_{label}_{period}.csv"
     if recompute_defrate or not defrate_csv.exists():
-        _defrate_per_cat(
+        _defrate_for(
+            pred,
             defor_file=lay["defor_file"],
             forest_file=lay["forest_file"],
             riskmap_file=lay["riskmap_file"],
@@ -847,7 +872,8 @@ def _evaluate_one_against_truth(
     # run-scoped would defeat recompute_defrate=False, which exists to skip this
     # expensive step when a previous run already produced it for this truth.
     if recompute_defrate or not shared_defrate.exists():
-        _defrate_per_cat(
+        _defrate_for(
+            pred,
             defor_file=defor_file,
             forest_file=forest_file,
             riskmap_file=riskmap_file,
