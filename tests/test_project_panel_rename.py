@@ -18,26 +18,62 @@ from gui.scripts.project_io import list_projects, rename_project  # noqa: E402
 from gui.store.state_manager import app_state  # noqa: E402
 
 
-def _button(rc, label):
-    return next(b for b in rc.find(vw.Btn).widgets if label in b.children)
-
-
-def _icon_button(rc, icon):
-    return next(
-        b
-        for b in rc.find(vw.Btn).widgets
-        if any(isinstance(c, vw.Icon) and c.children == [icon] for c in b.children)
-    )
-
-
 def _wait(check, timeout=10.0):
-    """Poll until ``check()`` holds: the rename runs in a background task."""
+    """Poll until ``check()`` holds.
+
+    The panel renders from worker threads too (the folder-size count, the
+    rename task). A state change made while one of them is mid-render is
+    drawn by that thread a moment later, not before the setter returns, so
+    nothing here may be read or clicked straight after an action.
+    """
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         if check():
             return True
         time.sleep(0.02)
     return check()
+
+
+def _found(rc, cls, match):
+    """The first ``cls`` widget for which ``match`` holds, once it is rendered."""
+    hit = []
+
+    def look():
+        hit[:] = [w for w in rc.find(cls).widgets if match(w)][:1]
+        return bool(hit)
+
+    assert _wait(look), f"no matching {cls.__name__} was rendered"
+    return hit[0]
+
+
+def _button(rc, label):
+    return _found(rc, vw.Btn, lambda b: label in b.children)
+
+
+def _icon_button(rc, icon):
+    return _found(
+        rc,
+        vw.Btn,
+        lambda b: any(
+            isinstance(c, vw.Icon) and c.children == [icon] for c in b.children
+        ),
+    )
+
+
+def _name_field(rc):
+    return _found(
+        rc, vw.TextField, lambda f: f.label == t("project.dialog_new_name_label")
+    )
+
+
+def _click_when_enabled(rc, label):
+    """Click as a user can: only once the render that enables the button landed.
+
+    Clicked earlier, the button still runs the handler of the previous render
+    (the old name), which is a no-op.
+    """
+    assert _wait(lambda: not _button(rc, label).disabled)
+    _button(rc, label).fire_event("click", None)
 
 
 def _panel(tmp_path, monkeypatch):
@@ -75,20 +111,15 @@ def test_rename_from_the_manage_list(tmp_path, monkeypatch):
     try:
         _button(rc, t("project.manage_count", count=2)).fire_event("click", None)
         _icon_button(rc, "mdi-pencil-outline").fire_event("click", None)  # row "alpha"
-        field = next(
-            f
-            for f in rc.find(vw.TextField).widgets
-            if f.label == t("project.dialog_new_name_label")
-        )
+        field = _name_field(rc)
         assert field.v_model == "alpha"  # prefilled with the current name
-        rename = _button(rc, t("project.button_rename"))
-        assert rename.disabled  # unchanged name
+        assert _button(rc, t("project.button_rename")).disabled  # unchanged name
 
         field.v_model = "other"
         assert _button(rc, t("project.button_rename")).disabled  # taken
 
         field.v_model = "beta"
-        _button(rc, t("project.button_rename")).fire_event("click", None)
+        _click_when_enabled(rc, t("project.button_rename"))
 
         def titles():
             return [w.children[0] for w in rc.find(vw.ListItemTitle).widgets]
@@ -122,13 +153,9 @@ def test_a_rename_in_flight_cannot_be_cancelled_or_started_twice(tmp_path, monke
     try:
         _button(rc, t("project.manage_count", count=2)).fire_event("click", None)
         _icon_button(rc, "mdi-pencil-outline").fire_event("click", None)
-        field = next(
-            f
-            for f in rc.find(vw.TextField).widgets
-            if f.label == t("project.dialog_new_name_label")
-        )
+        field = _name_field(rc)
         field.v_model = "beta"
-        rename().fire_event("click", None)
+        _click_when_enabled(rc, t("project.button_rename"))
 
         assert _wait(lambda: _button(rc, t("common.cancel")).disabled)
         rename().fire_event("click", None)  # Enter, or a click that got through
@@ -146,15 +173,11 @@ def test_new_refuses_a_saved_projects_name(tmp_path, monkeypatch):
     box, rc = _panel(tmp_path, monkeypatch)
     try:
         _button(rc, t("project.button_new_project")).fire_event("click", None)
-        field = next(
-            f
-            for f in rc.find(vw.TextField).widgets
-            if f.label == t("project.dialog_new_name_label")
-        )
+        field = _name_field(rc)
         field.v_model = "alpha"
         assert _button(rc, t("common.create")).disabled
         assert _button(rc, t("project.dialog_new_load_instead")) is not None
         field.v_model = "gamma"
-        assert not _button(rc, t("common.create")).disabled
+        assert _wait(lambda: not _button(rc, t("common.create")).disabled)
     finally:
         rc.close()
