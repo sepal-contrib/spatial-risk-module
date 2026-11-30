@@ -17,8 +17,12 @@ class AppState:
         # mutations. Any new reference must fire, so we compare by identity only.
         self.project = solara.reactive(None, equals=lambda a, b: a is b)
 
-        # Unsaved-changes tracking (best-effort: "changed since last save/load").
-        self.project_dirty = solara.reactive(False)
+        # Unsaved-changes tracking (best-effort: "changed since last save/load"):
+        # the project is dirty while it is not the instance last loaded or
+        # saved. Derived, not a flag flipped by a project subscription: that
+        # flip fired as a second, separate full-app render pass on the first
+        # change after every load/save (~0.5 s).
+        self._clean_project = solara.reactive(None, equals=lambda a, b: a is b)
         self.last_saved = solara.reactive(None)  # datetime | None
 
         # AOI (pysepal AoiResult | None). The picker inputs that produced it
@@ -68,20 +72,19 @@ class AppState:
         # Global UI state
         self.loading = solara.reactive(False)
 
-        # Mark the project dirty whenever its reference changes (tiles call
-        # project.set(p.model_copy()) on every mutation). Suppressed during load
-        # so reloading from disk does not mark the project dirty.
-        self._suppress_dirty = False
-        self.project.subscribe(self._on_project_changed)
+    @property
+    def project_dirty(self) -> bool:
+        """Whether the open project changed since it was last loaded or saved.
 
-    def _on_project_changed(self, new_value) -> None:
-        if self._suppress_dirty:
-            return
-        self.project_dirty.set(new_value is not None)
+        Tiles call ``project.set(p.model_copy())`` on every mutation, so any
+        new reference is a change. Reading it in a render subscribes to both.
+        """
+        p = self.project.value
+        return p is not None and p is not self._clean_project.value
 
     def mark_saved(self, when: datetime) -> None:
         """Record a successful save: clear dirty, stamp last-saved time."""
-        self.project_dirty.set(False)
+        self._clean_project.set(self.project.value)
         self.last_saved.set(when)
 
     def restoring_project(self):
@@ -135,12 +138,8 @@ class AppState:
 
     def load_project_state(self, project, when: Optional[datetime]) -> None:
         """Install a loaded project without marking it dirty."""
-        self._suppress_dirty = True
-        try:
-            self.project.set(project)
-        finally:
-            self._suppress_dirty = False
-        self.project_dirty.set(False)
+        self._clean_project.set(project)
+        self.project.set(project)
         self.last_saved.set(when)
         self.project_loaded_signal.set(self.project_loaded_signal.value + 1)
 
@@ -160,7 +159,7 @@ class AppState:
         with self.restoring_project():
             self.aoi_result.set(None)
             self.aoi_spec.set(None)
-            self.project.set(project)  # subscription marks dirty=True
+            self.project.set(project)  # never saved: dirty
             self.last_saved.set(None)
             # Bump the same signal a load does so the shell's on-switch effects
             # run (clear the previous project's map overlays + tracking,
@@ -186,7 +185,7 @@ class AppState:
         with self.restoring_project():
             self.aoi_result.set(None)
             self.aoi_spec.set(None)
-            self.project.set(None)  # subscription sets dirty=False
+            self.project.set(None)  # no project: not dirty
             self.last_saved.set(None)
             self.project_loaded_signal.set(self.project_loaded_signal.value + 1)
 

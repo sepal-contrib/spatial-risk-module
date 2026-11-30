@@ -17,20 +17,39 @@ from gui.tile.process_tile import ProcessTile
 
 
 def test_run_processing_button_is_not_re_entrant():
+    """Run goes through the synchronous pending guard, never straight to the task."""
     src = inspect.getsource(ProcessTile)
     lines = src.splitlines()
 
-    def guard_follows(signature: str, within: int = 12) -> bool:
-        """True when `signature`'s def line is followed, within a few lines (to
-        allow for a leading docstring), by the synchronous pending guard."""
+    def guard_follows(signature: str, within: int = 16) -> bool:
+        """Whether the synchronous pending guard follows `signature`'s def line.
+
+        Within a few lines, to allow for a leading docstring.
+        """
         for i, line in enumerate(lines):
             if signature in line:
                 window = "\n".join(lines[i + 1 : i + 1 + within])
-                return "if process_task.pending:" in window
+                return "if process_task.pending" in window
         return False
 
-    assert guard_follows("def run_processing():"), (
-        "run_processing must bail out on process_task.pending before re-invoking it"
-    )
-    assert "on_click=run_processing" in src           # not on_click=lambda: process_task()
+    assert guard_follows(
+        "def run_processing():"
+    ), "run_processing must bail out on process_task.pending before re-invoking it"
+    assert "on_click=run_processing" in src  # not on_click=lambda: process_task()
     assert "on_click=lambda: process_task()" not in src
+
+
+def test_run_handlers_also_refuse_while_processing():
+    """A run started before the tile remounted still blocks Run and Harmonize.
+
+    Step tiles are built lazily, so a rebuilt Process tile has a fresh
+    ``process_task`` whose ``.pending`` is False while the old run is still
+    warping; the app-level ``processing`` flag is what still knows.
+    """
+    lines = inspect.getsource(ProcessTile).splitlines()
+    guard = "if process_task.pending or processing.value:"
+    for signature in ("def run_processing():", "def harmonize_one("):
+        i = next(n for n, line in enumerate(lines) if signature in line)
+        window = "\n".join(lines[i + 1 : i + 20])
+        call = window.index("process_task()")
+        assert guard in window[:call], f"{signature} must check {guard!r} first"

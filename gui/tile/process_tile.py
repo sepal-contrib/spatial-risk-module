@@ -617,16 +617,18 @@ def ProcessTile(project, processing, map_=None, legend_port=None):
         cancel the in-flight task — which does NOT stop its asyncio.to_thread body —
         unwinding the `with writing(...)` block (dropping the writer mark) while the
         orphaned executor thread keeps writing rasters and calling project.save().
-        Same pattern as ProjectPanel.confirm_delete.
+        Same pattern as ProjectPanel.confirm_delete. If the tile is ever rebuilt
+        (it is built lazily), ``.pending`` is the new instance's, so the
+        app-level ``processing`` flag is what catches a run started before.
         """
-        if process_task.pending:
+        if process_task.pending or processing.value:
             return
         pending_harmonize.set(None)
         process_task()
 
     def harmonize_one(key: str):
         """Row button: harmonize just this raw variable (same guard as Run)."""
-        if process_task.pending:
+        if process_task.pending or processing.value:
             return
         pending_harmonize.set(key)
         process_task()

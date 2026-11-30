@@ -115,7 +115,10 @@ def ConfirmDialog(
                 # dialog is itself the confirmation step (gui/widget/enter_key).
                 solara.Button(
                     confirm_label,
-                    on_click=on_confirm,
+                    # A click queued behind the first one (the UI is frozen while
+                    # it runs) reaches this re-rendered, closed dialog: callers
+                    # clear their pending target on confirm, so it would act on None.
+                    on_click=lambda: on_confirm() if open else None,
                     color=confirm_color,
                     small=True,
                     classes=[ENTER_DEFAULT],

@@ -53,6 +53,7 @@ from gui.scripts.project_ui_helpers import (
     overwrite_needed,
     validate_project_name,
 )
+from gui.scripts.solara_threads import render_batch, spawn_in_context
 from gui.scripts.tile_proxy import (
     borrow_localtileserver_prefix,
     loopback_bridge_needed,
@@ -173,7 +174,7 @@ def ProjectPanel(on_close=None):
     project finishes loading so the user lands back on the map.
     """
     p = app_state.project.value
-    dirty = app_state.project_dirty.value
+    dirty = app_state.project_dirty
     last_saved = app_state.last_saved.value
     notifications = use_notifications()
 
@@ -267,12 +268,16 @@ def ProjectPanel(on_close=None):
         # the attach-on-select effect must not persist the incoming AOI
         # into the outgoing project (see AppState.attach_current_aoi).
         with app_state.restoring_project():
-            restored = load_aoi(DATA_DIR / loaded.project_name, loaded.aoi)
-            app_state.aoi_result.set(restored)
-            # Not-downloaded EE layers come back from their saved recipes;
-            # rebuilding them needs the AOI set just above.
-            lost = restore_cloud_variables(loaded)
-            app_state.load_project_state(loaded, when)
+            # One render pass for the swap instead of one per write (~1 s each
+            # with every step tile mounted); it still lands before the spec
+            # write below, which needs a render in between.
+            with render_batch():
+                restored = load_aoi(DATA_DIR / loaded.project_name, loaded.aoi)
+                app_state.aoi_result.set(restored)
+                # Not-downloaded EE layers come back from their saved recipes;
+                # rebuilding them needs the AOI set just above.
+                lost = restore_cloud_variables(loaded)
+                app_state.load_project_state(loaded, when)
             # Only after the signal bump: its render resets the picker when
             # needed (AoiTile) and syncs the draw control's visibility; this
             # write then refills the picker, which seeds the draw control
@@ -283,11 +288,29 @@ def ProjectPanel(on_close=None):
                 t("project.cloud_variables_not_restored", names=", ".join(lost))
             )
 
+    def _already_open(name):
+        """Whether ``name`` is the open project, unchanged since load/save.
+
+        A click queued behind the first Load/Continue (the UI is frozen while
+        one installs) must not reload it.
+        """
+        live = app_state.project.value
+        return (
+            live is not None
+            and live.project_name == name
+            and not app_state.project_dirty
+        )
+
     def do_load():
         if delete_task.pending:
             return  # a delete is in flight; nothing else may be staged
         name = selected.value
         if not name:
+            return
+        if _already_open(name):
+            set_load_open(False)
+            if on_close is not None:
+                on_close()
             return
         set_load_busy(True)
         set_load_error(None)
@@ -304,12 +327,16 @@ def ProjectPanel(on_close=None):
 
     def do_continue(name):
         """The Continue card: open the most recently saved project."""
-        try:
-            _install(name)
-        except Exception as exc:
-            notifications.error(str(exc))
-            return
-        notifications.success(t("project.status_loaded", name=name))
+        if not _already_open(name):
+            set_load_busy(True)  # renders the spinner before the install blocks
+            try:
+                _install(name)
+            except Exception as exc:
+                notifications.error(str(exc))
+                return
+            finally:
+                set_load_busy(False)
+            notifications.success(t("project.status_loaded", name=name))
         if on_close is not None:
             on_close()
 
@@ -386,7 +413,9 @@ def ProjectPanel(on_close=None):
         delete_error.set(None)  # never carry the last target's failure into this one
         # Priced for this one project only — never per row, so the list stays
         # cheap even with a multi-GB project in it.
-        pending_size.set(project_dir_size(info.name))
+        # measure_sizes has usually counted it already: no folder walk on the click.
+        known = sizes.value.get(info.name)
+        pending_size.set(known if known is not None else project_dir_size(info.name))
         pending_delete.set(info)
 
     def cancel_delete():
@@ -473,6 +502,8 @@ def ProjectPanel(on_close=None):
         set_new_open(True)
 
     def do_create():
+        if not new_open:
+            return  # a click queued behind the first Create: it closed the dialog
         validation = validate_project_name(new_name, existing_names())
         if not validation.valid:
             return  # Create button is disabled in this state; no-op guard
@@ -564,6 +595,8 @@ def ProjectPanel(on_close=None):
                             icon_name="mdi-folder-open-outline",
                             color="primary",
                             small=True,
+                            loading=load_busy,
+                            disabled=load_busy,
                             on_click=lambda: do_continue(recent.name),
                         )
                     solara.Text(
@@ -882,6 +915,15 @@ def WorkflowTabs(map_, gee_interface, sepal_client=None):
         aoi_result=app_state.aoi_result,
     )
 
+    # A step's tile is built on its first visit, then kept (TabsItems hides it):
+    # a load builds the open step, not all nine (~1,760 widgets), and returning
+    # is instant (a rebuild costs 0.8-2.4 s in the browser). AoiTile is built
+    # from the start: it owns the AOI restore on load and the draw control.
+    # Each TabItem stays present (a conditional sibling strips handlers).
+    # A project switch starts over (a new set per project_loaded_signal): the
+    # kept tiles would otherwise all be rebuilt for the new project in the load.
+    visited = solara.use_memo(lambda: {0}, [app_state.project_loaded_signal.value])
+    visited.add(active_tab)
     with rv.TabsItems(v_model=active_tab):
         with rv.TabItem():
             AoiTile(
@@ -893,44 +935,52 @@ def WorkflowTabs(map_, gee_interface, sepal_client=None):
                 loading=app_state.loading,
             )
         with rv.TabItem():
-            VariablesTile(
-                project=app_state.project,
-                map_=map_,
-                sepal_client=sepal_client,
-                legend_port=app_state.legend_port,
-            )
+            if 1 in visited:
+                VariablesTile(
+                    project=app_state.project,
+                    map_=map_,
+                    sepal_client=sepal_client,
+                    legend_port=app_state.legend_port,
+                )
         with rv.TabItem():
-            ProcessTile(
-                project=app_state.project,
-                processing=app_state.processing,
-                map_=map_,
-                legend_port=app_state.legend_port,
-            )
+            if 2 in visited:
+                ProcessTile(
+                    project=app_state.project,
+                    processing=app_state.processing,
+                    map_=map_,
+                    legend_port=app_state.legend_port,
+                )
         with rv.TabItem():
-            PostProcessTile(
-                project=app_state.project,
-                map_=map_,
-                legend_port=app_state.legend_port,
-            )
+            if 3 in visited:
+                PostProcessTile(
+                    project=app_state.project,
+                    map_=map_,
+                    legend_port=app_state.legend_port,
+                )
         with rv.TabItem():
-            DatasetTile(project=app_state.project)
+            if 4 in visited:
+                DatasetTile(project=app_state.project)
 
         with rv.TabItem():
-            SamplingTile(project=app_state.project, map_=map_)
+            if 5 in visited:
+                SamplingTile(project=app_state.project, map_=map_)
 
         with rv.TabItem():
-            TrainTile(project=app_state.project)
+            if 6 in visited:
+                TrainTile(project=app_state.project)
 
         with rv.TabItem():
-            InferenceTile(
-                project=app_state.project,
-                map_=map_,
-                sepal_client=sepal_client,
-                legend_port=app_state.legend_port,
-            )
+            if 7 in visited:
+                InferenceTile(
+                    project=app_state.project,
+                    map_=map_,
+                    sepal_client=sepal_client,
+                    legend_port=app_state.legend_port,
+                )
 
         with rv.TabItem():
-            EvaluationTile(project=app_state.project)
+            if 8 in visited:
+                EvaluationTile(project=app_state.project)
 
 
 def legend_props(state, translate) -> dict:
@@ -1061,7 +1111,14 @@ def Page():
         preds_on_map.set(set())
         density_on_map.set(set())
         app_state.clear_legends()
-        show_aoi_on_map(sepal_map, app_state.aoi_result.value)
+        aoi = app_state.aoi_result.value
+        if aoi is not None and getattr(aoi, "gdf", None) is None:
+            # A GEE-only AOI frames via an Earth Engine bounds query (~1 s):
+            # never on the render path, which blocks the whole session.
+            # shortcut: a late zoom can land after a quick switch to another project.
+            spawn_in_context(show_aoi_on_map, (sepal_map, aoi))
+        else:
+            show_aoi_on_map(sepal_map, aoi)
 
     solara.use_effect(render_map_on_switch, [project_loaded_signal])
 
@@ -1155,9 +1212,7 @@ def Page():
     # ENTER_DEFAULT); the key is read in the browser, see gui/widget/enter_key.
     EnterKeyListener()
 
-    app_title = compute_app_title(
-        app_state.project.value, app_state.project_dirty.value
-    )
+    app_title = compute_app_title(app_state.project.value, app_state.project_dirty)
 
     # jupyter-loopback comm bridge, mounted in the page from the first render
     # so tile-URL interception is live before any local tile layer is added

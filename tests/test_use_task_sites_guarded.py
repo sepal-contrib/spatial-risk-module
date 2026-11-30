@@ -31,7 +31,7 @@ def test_every_manual_use_task_is_guarded_on_pending():
     for path in sorted((ROOT / "gui").rglob("*.py")):
         src = path.read_text()
         for name in _manual_tasks(src):
-            guard = re.search(rf"if\s+{name}\.pending\s*:\s*\n\s*return\b", src)
+            guard = re.search(rf"if\s+{name}\.pending\b[^\n]*:\s*\n\s*return\b", src)
             if guard is None:
                 unguarded.append(f"{path.relative_to(ROOT)}:{name}")
     assert not unguarded, (

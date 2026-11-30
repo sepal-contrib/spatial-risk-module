@@ -664,7 +664,7 @@ def VariableModal(
     )
 
     def _start_probe(task, set_probe_error):
-        if busy:  # a double click: one probe at a time
+        if stretch_task.pending or classes_task.pending:  # one probe at a time
             return
         set_probe_error(None)
         task(var_type, ref, picked_band)

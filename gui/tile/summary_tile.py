@@ -29,7 +29,7 @@ _TABS = [
 
 
 @solara.component
-def ProjectSummaryTile(project, project_dirty=None, last_saved=None):
+def ProjectSummaryTile(project, project_dirty=False, last_saved=None):
     """Read-only overview of every component registered on the current project."""
     p = project.value
     active_tab, set_active_tab = solara.use_state(0)
@@ -38,7 +38,7 @@ def ProjectSummaryTile(project, project_dirty=None, last_saved=None):
         solara.Info(t("tiles.summary.error_no_project"))
         return
 
-    dirty = project_dirty.value if project_dirty is not None else False
+    dirty = project_dirty
     ls = last_saved.value if last_saved is not None else None
     ov = project_overview(p, last_saved=ls, dirty=dirty)
     c = ov["counts"]

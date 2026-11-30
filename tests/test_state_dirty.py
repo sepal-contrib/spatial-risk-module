@@ -13,7 +13,7 @@ class _P:
 def test_starts_clean():
     """A fresh AppState has no dirty flag and no last-saved time."""
     s = AppState()
-    assert s.project_dirty.value is False
+    assert s.project_dirty is False
     assert s.last_saved.value is None
 
 
@@ -21,7 +21,7 @@ def test_mutation_marks_dirty():
     """Setting a project marks the state dirty."""
     s = AppState()
     s.project.set(_P())
-    assert s.project_dirty.value is True
+    assert s.project_dirty is True
 
 
 def test_mark_saved_clears_dirty_and_records_time():
@@ -30,8 +30,17 @@ def test_mark_saved_clears_dirty_and_records_time():
     s.project.set(_P())
     when = datetime(2026, 6, 17, 12, 0, 0)
     s.mark_saved(when)
-    assert s.project_dirty.value is False
+    assert s.project_dirty is False
     assert s.last_saved.value == when
+
+
+def test_change_after_save_is_dirty_again():
+    """Dirty means "not the instance last saved": the next copy is a change."""
+    s = AppState()
+    s.project.set(_P())
+    s.mark_saved(datetime(2026, 6, 17, 12, 0, 0))
+    s.project.set(_P())  # tiles publish a model_copy() on every mutation
+    assert s.project_dirty is True
 
 
 def test_load_state_is_clean():
@@ -40,7 +49,7 @@ def test_load_state_is_clean():
     when = datetime(2026, 6, 17, 12, 0, 0)
     s.load_project_state(_P("loaded"), when)
     assert s.project.value is not None
-    assert s.project_dirty.value is False
+    assert s.project_dirty is False
     assert s.last_saved.value == when
 
 
@@ -50,7 +59,7 @@ def test_new_project_resets_context_and_marks_dirty():
     s.aoi_result.set("stale-aoi")
     s.new_project_state(_P("fresh"))
     assert s.project.value.project_name == "fresh"
-    assert s.project_dirty.value is True
+    assert s.project_dirty is True
     assert s.last_saved.value is None
     assert s.aoi_result.value is None
 
@@ -88,7 +97,7 @@ def test_close_project_state_returns_to_empty():
     s.close_project_state()
 
     assert s.project.value is None
-    assert s.project_dirty.value is False  # the subscription clears it
+    assert s.project_dirty is False
     assert s.last_saved.value is None
     assert s.aoi_result.value is None
     # The bump re-runs the shell's on-switch effects (map overlays, jobs, log).
