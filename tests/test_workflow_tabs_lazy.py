@@ -5,8 +5,10 @@ project change reconciled all of them. AoiTile owns the AOI restore on load and
 the draw control on the shared map, so it is built from the start. Kept, not
 rebuilt per visit: a rebuild is 0.8-2.4 s in the browser (Process: 571 widgets),
 and pysepal's guidance is to keep right-panel tiles mounted and hidden.
+A project switch drops the kept tiles of every step but AOI and the open one.
 """
 
+import pytest
 import reacton
 import solara
 
@@ -23,6 +25,17 @@ TILES = [
     "InferenceTile",
     "EvaluationTile",
 ]
+
+
+_open = []
+
+
+@pytest.fixture(autouse=True)
+def _close_renders():
+    """A render left open re-renders on a later test's signal, into its stubs."""
+    yield
+    while _open:
+        _open.pop().close()
 
 
 def _render(monkeypatch):
@@ -54,10 +67,11 @@ def _render(monkeypatch):
     monkeypatch.setattr(
         solara_app, "sync_draw_control_visibility", lambda *a, **k: False
     )
-    reacton.render(
+    _, rc = reacton.render(
         solara_app.WorkflowTabs(map_=object(), gee_interface=None),
         handle_error=False,
     )
+    _open.append(rc)
     return log, nav["go"]
 
 
@@ -94,3 +108,23 @@ def test_aoi_tile_mounted_on_every_step(monkeypatch):
         go(i)
     assert ("unmount", "AoiTile") not in log
     assert "AoiTile" in _mounted(log)
+
+
+def test_a_project_switch_keeps_only_aoi_and_the_open_step(monkeypatch):
+    """Tiles kept for the previous project are dropped, not rebuilt, on a load.
+
+    Otherwise a load after visiting every step rebuilds all nine against the
+    new project in one go, which is the cost building lazily removes.
+    """
+    from gui.store.state_manager import app_state
+
+    log, go = _render(monkeypatch)
+    go(4)
+    go(6)
+    signal = app_state.project_loaded_signal
+    signal.set(signal.value + 1)
+    assert _mounted(log) == {"AoiTile", "TrainTile"}
+    assert ("unmount", "AoiTile") not in log
+    assert ("unmount", "TrainTile") not in log
+    go(4)  # built again on the next visit
+    assert _mounted(log) == {"AoiTile", "DatasetTile", "TrainTile"}

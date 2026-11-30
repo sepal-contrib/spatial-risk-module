@@ -920,8 +920,10 @@ def WorkflowTabs(map_, gee_interface, sepal_client=None):
     # is instant (a rebuild costs 0.8-2.4 s in the browser). AoiTile is built
     # from the start: it owns the AOI restore on load and the draw control.
     # Each TabItem stays present (a conditional sibling strips handlers).
-    visited = solara.use_ref({0})
-    visited.current.add(active_tab)
+    # A project switch starts over (a new set per project_loaded_signal): the
+    # kept tiles would otherwise all be rebuilt for the new project in the load.
+    visited = solara.use_memo(lambda: {0}, [app_state.project_loaded_signal.value])
+    visited.add(active_tab)
     with rv.TabsItems(v_model=active_tab):
         with rv.TabItem():
             AoiTile(
@@ -933,7 +935,7 @@ def WorkflowTabs(map_, gee_interface, sepal_client=None):
                 loading=app_state.loading,
             )
         with rv.TabItem():
-            if 1 in visited.current:
+            if 1 in visited:
                 VariablesTile(
                     project=app_state.project,
                     map_=map_,
@@ -941,7 +943,7 @@ def WorkflowTabs(map_, gee_interface, sepal_client=None):
                     legend_port=app_state.legend_port,
                 )
         with rv.TabItem():
-            if 2 in visited.current:
+            if 2 in visited:
                 ProcessTile(
                     project=app_state.project,
                     processing=app_state.processing,
@@ -949,26 +951,26 @@ def WorkflowTabs(map_, gee_interface, sepal_client=None):
                     legend_port=app_state.legend_port,
                 )
         with rv.TabItem():
-            if 3 in visited.current:
+            if 3 in visited:
                 PostProcessTile(
                     project=app_state.project,
                     map_=map_,
                     legend_port=app_state.legend_port,
                 )
         with rv.TabItem():
-            if 4 in visited.current:
+            if 4 in visited:
                 DatasetTile(project=app_state.project)
 
         with rv.TabItem():
-            if 5 in visited.current:
+            if 5 in visited:
                 SamplingTile(project=app_state.project, map_=map_)
 
         with rv.TabItem():
-            if 6 in visited.current:
+            if 6 in visited:
                 TrainTile(project=app_state.project)
 
         with rv.TabItem():
-            if 7 in visited.current:
+            if 7 in visited:
                 InferenceTile(
                     project=app_state.project,
                     map_=map_,
@@ -977,7 +979,7 @@ def WorkflowTabs(map_, gee_interface, sepal_client=None):
                 )
 
         with rv.TabItem():
-            if 8 in visited.current:
+            if 8 in visited:
                 EvaluationTile(project=app_state.project)
 
 
