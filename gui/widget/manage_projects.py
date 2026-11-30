@@ -75,6 +75,12 @@ def ManageProjectsDialog(
 
     solara.use_effect(_reset_query, [open])
 
+    # Rows are built on the first open, then kept: the panel mounts this dialog
+    # at app start, and a closed one would hold 15 widgets per saved project.
+    # Kept afterwards so the list does not empty while the dialog fades out.
+    opened = solara.use_ref(False)
+    opened.current = opened.current or open
+
     shown = filter_project_infos(infos, query)
     now = datetime.now()
 
@@ -117,7 +123,9 @@ def ManageProjectsDialog(
                     solara.Error(error)
             rv.Divider()
             with rv.CardText(style_="max-height: 60vh;"):
-                if not infos:
+                if not opened.current:
+                    pass
+                elif not infos:
                     solara.Info(t("project.dialog_load_empty"))
                 elif not shown:
                     solara.Info(t("project.dialog_manage_no_match", query=query))

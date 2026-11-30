@@ -314,3 +314,37 @@ def test_rows_show_their_size_or_a_placeholder_while_counting():
     ]
     assert texts == ["3.0 GB", "…"]
     rc.close()
+
+
+def test_rows_are_built_on_the_first_open_and_kept():
+    """A closed Manage dialog holds no rows: they cost 15 widgets per project.
+
+    The panel mounts the dialog at app start, so every saved project used to be
+    built before anyone asked for the list. Once opened the rows stay, so the
+    list does not empty while the dialog fades out.
+    """
+    import solara
+
+    show = solara.reactive(False)
+
+    @solara.component
+    def Host():
+        ManageProjectsDialog(
+            open=show.value,
+            infos=_infos(),
+            selected=None,
+            on_select=lambda name: None,
+            on_load=lambda: None,
+            on_delete=lambda info: None,
+            on_cancel=lambda: None,
+        )
+
+    box, rc = reacton.render(Host(), handle_error=False)
+    try:
+        assert not rc.find(vw.ListItem).widgets
+        show.set(True)
+        assert len(rc.find(vw.ListItem).widgets) == 2
+        show.set(False)
+        assert len(rc.find(vw.ListItem).widgets) == 2
+    finally:
+        rc.close()
