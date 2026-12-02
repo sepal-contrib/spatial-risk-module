@@ -2,6 +2,7 @@
 
 import logging
 import threading
+from enum import Enum
 
 import ee
 import solara
@@ -14,20 +15,27 @@ from gui.scripts.inflight import InflightKeys
 from gui.scripts.layer_labels import raw_layer_label
 from gui.scripts.map_helpers import add_vector_on_map, is_mappable
 from gui.scripts.notify_bridge import (
-    ERROR_TOAST_TIMEOUT,
     layer_progress_reporter,
     tracked_job,
 )
+from gui.scripts.predefined import CUSTOM_TAG
 from gui.scripts.project_ui_helpers import format_size
 from gui.scripts.solara_threads import publish_if_current, spawn_in_context
+from gui.scripts.variable_classes import outline_style
 from gui.scripts.variable_identity import is_base_raster
 from gui.scripts.variable_map import add_raster_var_on_map
 from gui.store.project_writers import writing
+from gui.tile.derived_map import (
+    derived_on_map,
+    drop_derived_from_map,
+    use_derived_map_toggle,
+)
 from gui.widget.confirm_dialog import ConfirmDialog
 from gui.widget.help import InfoButton
 from gui.widget.product_table import BUSY_CLASSES, BUSY_ICON, HOURGLASS_CSS
 from gui.widget.variable_list import SourceVariableList
 from gui.widget.variable_modal import VariableModal
+from spatialrisk.geo_utils import single_band_vrt
 
 # Unused directly, but required in scope: pydantic v2's model_rebuild() below
 # resolves the Optional["Project"] forward reference using this module's
@@ -103,7 +111,13 @@ def _toggle_var_on_map(key, p, map_, legend_port, notifier):
             )
             legend = _var_legend(key, var, vis=vis, render_kind=render_kind)
         elif type(var).__name__ == "LocalVectorVar":
-            add_vector_on_map(map_, str(var.path), label, layer_key)
+            add_vector_on_map(
+                map_,
+                str(var.path),
+                label,
+                layer_key,
+                style=outline_style((var.vis_params or {}).get("classes")),
+            )
         else:  # LocalRasterVar — reuse the palette it had as a GEE layer
             add_raster_var_on_map(
                 map_,
@@ -129,7 +143,6 @@ def _toggle_var_on_map(key, p, map_, legend_port, notifier):
         logger.exception("map toggle failed for %s", key)
         notifier.error(
             t("tiles.variables.error_toggle_map", key=key, exc=exc),
-            timeout=ERROR_TOAST_TIMEOUT,
         )
     finally:
         vars_inflight.release(key)
@@ -184,14 +197,24 @@ def _run_download(keys, bulk, p, project_reactive, notifier, overwrite=False):
                             "notifications.task_download_queued", name=_var_name(k)
                         ),
                     )
-                    process_actions.materialize_raw_layers(
-                        p,
-                        list(keys),
-                        on_progress=on_progress,
-                        overwrite=overwrite,
-                        on_wait=on_progress.on_wait,
-                    )
-                    p.save()
+                    try:
+                        process_actions.materialize_raw_layers(
+                            p,
+                            list(keys),
+                            on_progress=on_progress,
+                            overwrite=overwrite,
+                            on_wait=on_progress.on_wait,
+                            # Download-hook notices (subj widened to 16-bit) are a
+                            # side effect, not a failure: the warning channel.
+                            on_notice=(
+                                (lambda key, kwargs: notifier.warning(t(key, **kwargs)))
+                                if notifier is not None
+                                else None
+                            ),
+                        )
+                    finally:
+                        # Layers downloaded before a failure are real: keep them.
+                        p.save()
             except Exception:
                 logger.exception("download failed")  # toast raised by tracked_job
             # Publish even after a failure: layers materialized before the
@@ -268,29 +291,46 @@ def _styled_layer(image, var, gee_interface):
 
     Returns (image_to_add, vis_params, render_kind). GEE variables are never
     post-process outputs (post-processing runs on downloaded rasters), so its
-    render_kind vocabulary is the catalogue subset: "custom_palette",
-    "random_visualizer", "catalogue_palette", "categorical_fallback",
+    render_kind vocabulary is the catalogue subset: "custom_classes",
+    "custom_palette",
+    "class_palette", "random_visualizer", "catalogue_palette",
+    "categorical_fallback",
     "continuous_fallback".
     Synchronous — any GEE stretch it computes goes through the blocking
     interface, so call it from a worker thread.
     """
-    from gui.scripts.predefined_variables import (
-        PREDEFINED_CATALOGUE,
-        resolve_predefined,
-    )
+    from gui.scripts.predefined import entry_for_variable
+    from gui.scripts.variable_classes import ee_remap, visible_classes
 
     # A palette the user picked in the Variables modal wins over the catalogue
     # and the raster-type fallbacks. Applied verbatim: a categorical pick is
-    # pinned to 0..1, a ramp is palette-only and GEE stretches it.
+    # pinned to 0..1, a ramp without a range is stretched to its AOI min/max.
     own = getattr(var, "vis_params", None) or {}
+    if visible_classes(own.get("classes")):
+        # remap masks every value it is not given: the rest is transparent.
+        src, dst, vis = ee_remap(own["classes"])
+        return image.remap(src, dst), vis, "custom_classes"
     if own.get("palette"):
-        return image, dict(own), "custom_palette"
+        vis = dict(own)
+        if "min" not in vis or "max" not in vis:
+            # A ramp without a range would render at GEE's 0..1 default.
+            mm = _minmax(image, var, gee_interface)
+            if mm:
+                vis.setdefault("min", mm[0])
+                vis.setdefault("max", mm[1])
+        return image, vis, "custom_palette"
 
     # The name may carry a param suffix (forest_gfc_tc30), so resolve it back to
     # the catalogue key rather than looking the raw name up.
-    cat_key, _params = resolve_predefined(getattr(var, "name", "") or "")
-    cat = PREDEFINED_CATALOGUE.get(cat_key) if cat_key else None
+    # Resolved entry: param-dependent fields (palette, unit, raster type) are
+    # evaluated for the params baked into the name.
+    _key, _params, cat = entry_for_variable(var)
     if cat:
+        if cat.get("class_labels"):
+            from gui.scripts.variable_classes import from_class_labels
+
+            src, dst, vis = ee_remap(from_class_labels(cat["class_labels"]))
+            return image.remap(src, dst), vis, "class_palette"
         if cat.get("random_visualizer"):
             return image.randomVisualizer(), {}, "random_visualizer"
         vis = cat.get("vis_params")
@@ -351,16 +391,26 @@ def _variable_to_entry(key: str, var, project) -> dict:
     # (which then fails GEEVar validation on save). The name may carry a
     # parameter suffix (forest_gfc_tc30); resolve_predefined splits it back into
     # the catalogue key plus the values, which prefill the modal's param fields.
+    # A downloaded catalogue layer (LocalRasterVar) reopens the same way, so
+    # Save keeps the catalogue look instead of writing custom defaults over it.
+    # It is told apart by its params ({} at least, see _build_predefined): a
+    # user's own asset or file named like a catalogue layer has none.
     cat_key, cat_params = resolve_predefined(var.name)
-    if vtype == "GEEVar" and not var.path and cat_key is not None:
-        return {
+    is_cloud = vtype == "GEEVar" and not var.path
+    from_catalogue = getattr(var, "params", None) is not None
+    if cat_key is not None and (is_cloud or from_catalogue):
+        entry = {
             "source": "predefined",
             "type": "GEEVar",
             "name": var.name,
             "predefined_key": cat_key,
-            "params": cat_params,
+            "params": getattr(var, "params", None) or cat_params,
             "year": str(var.year) if var.year else "",
         }
+        # Only a real override; None/{} follows the catalogue default.
+        if getattr(var, "vis_params", None):
+            entry["vis_params"] = dict(var.vis_params)
+        return entry
 
     entry = {
         "source": "custom",
@@ -371,7 +421,8 @@ def _variable_to_entry(key: str, var, project) -> dict:
     if getattr(var, "vis_params", None):
         entry["vis_params"] = dict(var.vis_params)
     if vtype == "LocalRasterVar":
-        entry["path"] = str(var.path)
+        entry["path"] = str(var.source_path or var.path)
+        entry["band"] = var.band
         entry["raster_type"] = (
             var.raster_type.value
             if hasattr(var.raster_type, "value")
@@ -379,6 +430,7 @@ def _variable_to_entry(key: str, var, project) -> dict:
         )
     elif vtype == "GEEVar":
         entry["asset_id"] = str(var.path) if var.path else ""
+        entry["band"] = var.band
         entry["scale"] = (
             str(var.default_scale) if getattr(var, "default_scale", None) else ""
         )
@@ -396,6 +448,50 @@ def _variable_to_entry(key: str, var, project) -> dict:
             else str(var.rasterization_method)
         )
     return entry
+
+
+def _plain(value) -> str:
+    """Path, enum, int year and None as the text a reopened entry holds."""
+    if value is None:
+        return ""
+    return str(value.value if isinstance(value, Enum) else value)
+
+
+def _same_vis(old_entry: dict, new_entry: dict) -> bool:
+    return (old_entry.get("vis_params") or None) == (
+        new_entry.get("vis_params") or None
+    )
+
+
+def same_layer(old_entry: dict, new_entry: dict) -> bool:
+    """True when two entries name the same layer, whatever their display style.
+
+    ``old_entry`` comes from ``_variable_to_entry``, ``new_entry`` from the
+    modal, so the two differ in shape: a bare catalogue name reopens with
+    ``{}`` params while the modal sends every value, the year is text on one
+    side and an int on the other, and the modal adds fields (``data_type``)
+    the type already implies. Identity is compared on that common ground.
+    """
+    if old_entry.get("source") != new_entry.get("source"):
+        return False
+    if old_entry.get("source") == "predefined":
+        from gui.scripts.predefined import default_param_values
+
+        key = old_entry.get("predefined_key")
+        if key != new_entry.get("predefined_key"):
+            return False
+        defaults = default_param_values(key)
+        return {**defaults, **(old_entry.get("params") or {})} == {
+            **defaults,
+            **(new_entry.get("params") or {}),
+        } and _plain(old_entry.get("year")) == _plain(new_entry.get("year"))
+    # A custom GEE layer reopens with the modal's field names, and the modal
+    # sends the variable's: asset_id is path, scale is default_scale.
+    renamed = {"asset_id": "path", "scale": "default_scale"}
+    return all(
+        _plain(old_entry[k]) == _plain(new_entry.get(renamed.get(k, k)))
+        for k in set(old_entry) - {"vis_params"}
+    )
 
 
 def entry_key(entry: dict) -> str:
@@ -420,11 +516,24 @@ def _build_variable(entry: dict, project):
         project=project,
         # Palette picked in the modal (custom raster layers); None otherwise.
         vis_params=entry.get("vis_params"),
+        # Never styled or described from a catalogue layer it shares a name with.
+        tags=[CUSTOM_TAG],
     )
     vtype = entry["type"]
     if vtype == "LocalRasterVar":
+        band = entry.get("band")
+        path = entry["path"]
+        if band:
+            # Every reader takes band 1, so expose the chosen band as its own file.
+            path = single_band_vrt(
+                path,
+                band,
+                project.folders.data_raw_folder / f"{entry_key(entry)}_b{band}.vrt",
+            )
         return LocalRasterVar(
-            path=entry["path"],
+            path=path,
+            band=band,
+            source_path=entry["path"] if band else None,
             raster_type=entry.get("raster_type"),
             data_type=entry["data_type"],
             **common,
@@ -432,6 +541,7 @@ def _build_variable(entry: dict, project):
     if vtype == "GEEVar":
         return GEEVar(
             path=entry["path"],
+            band=entry.get("band"),
             default_scale=entry.get("default_scale"),
             raster_type=entry.get("raster_type"),
             data_type=entry["data_type"],
@@ -450,6 +560,54 @@ def _build_variable(entry: dict, project):
     raise ValueError(f"Unknown variable type: {vtype}")
 
 
+def restore_cloud_variables(project) -> list[str]:
+    """Rebuild the saved not-downloaded Earth Engine layers into raw_variables.
+
+    Needs the project's AOI restored first. A recipe that fails to rebuild
+    (no AOI, EE unreachable) stays in ``project.cloud_variables``, so saving
+    keeps it; its key is returned. A recipe nothing can rebuild (its catalogue
+    layer is gone and it has no asset id) is returned once and then dropped.
+    """
+    from gui.scripts.predefined_variables import resolve_predefined
+
+    if not project.cloud_variables:
+        return []
+    try:
+        # Once for all layers: a drawn or uploaded AOI is costly to convert.
+        aoi_ee = _current_aoi_ee()
+    except Exception:
+        logger.warning("No AOI to rebuild the cloud layers on", exc_info=True)
+        return list(project.cloud_variables)
+    failed = []
+    for key, recipe in list(project.cloud_variables.items()):
+        cat_key, cat_params = resolve_predefined(recipe["name"])
+        if cat_key is None and not recipe.get("path"):
+            logger.warning("Cloud layer %s is no longer in the catalogue", key)
+            failed.append(key)
+            del project.cloud_variables[key]
+            continue
+        try:
+            if cat_key is not None and not recipe.get("path"):
+                var = _build_predefined(
+                    {
+                        **recipe,
+                        "predefined_key": cat_key,
+                        "params": recipe.get("params") or cat_params,
+                    },
+                    project,
+                    aoi_ee,
+                )
+            else:  # a custom asset id
+                var = GEEVar(**{**recipe, "aoi": aoi_ee}, project=project)
+        except Exception:
+            logger.warning("Could not rebuild cloud layer %s", key, exc_info=True)
+            failed.append(key)
+            continue
+        project.raw_variables[key] = var
+        del project.cloud_variables[key]
+    return failed
+
+
 def _current_aoi_ee():
     """The selected AOI as an ee object, or raise if the AOI step is not done."""
     from gui.scripts.predefined_variables import resolve_aoi_ee
@@ -461,27 +619,36 @@ def _current_aoi_ee():
     return resolve_aoi_ee(aoi_result)
 
 
-def _build_predefined(entry: dict, project):
-    """Build a GEEVar from a predefined catalogue entry."""
-    from gui.scripts.predefined_variables import PREDEFINED_CATALOGUE
+def _build_predefined(entry: dict, project, aoi_ee=None):
+    """Build a GEEVar from a predefined catalogue entry (on ``aoi_ee`` if given)."""
+    from gui.scripts.predefined import resolved_entry
+    from spatialrisk.variables.models import RasterType
 
     key = entry["predefined_key"]
-    cat = PREDEFINED_CATALOGUE[key]
+    params = entry.get("params") or {}
+    # Param-dependent fields (raster type, scale) evaluated for these params.
+    cat = resolved_entry(key, params)
 
-    aoi_ee = _current_aoi_ee()
+    if aoi_ee is None:
+        aoi_ee = _current_aoi_ee()
     year = entry.get("year")
     # Declared params (e.g. forest_gfc's tree_cover_threshold) travel as kwargs;
     # entries for unparameterised layers carry none and call through unchanged.
-    image = cat["get_image"](aoi_ee, year, **entry.get("params") or {})
+    image = cat["get_image"](aoi_ee, year, **params)
 
     return GEEVar(
         name=entry["name"],
         data_type=entry["data_type"],
-        raster_type=entry.get("raster_type"),
+        raster_type=entry.get("raster_type") or RasterType(cat["raster_type"]),
         gee_images=[image],
         aoi=aoi_ee,
         project=project,
         year=year,
+        # {} for a layer without params: params set marks a catalogue layer
+        # through download (_variable_to_entry), custom layers keep None.
+        params=entry.get("params") or {},
+        # The user's display override; None follows the catalogue look.
+        vis_params=entry.get("vis_params") or None,
         # Export/prefill scale for sources whose native resolution is far from
         # the 30 m download fallback (e.g. ERA5-Land at ~11 km).
         default_scale=cat.get("default_scale"),
@@ -501,14 +668,12 @@ def _var_legend(key: str, var, *, vis=None, render_kind=None):
         variable_spec_from_vis,
     )
     from gui.scripts.legend_registry import LayerLegend
-    from gui.scripts.predefined_variables import (
-        PREDEFINED_CATALOGUE,
-        resolve_predefined,
-    )
+    from gui.scripts.predefined import entry_for_variable
     from gui.scripts.variable_styles import resolve_variable_style
 
-    cat_key, _params = resolve_predefined(getattr(var, "name", "") or "")
-    cat = PREDEFINED_CATALOGUE.get(cat_key) if cat_key else None
+    # Resolved entry: param-dependent fields (palette, unit, raster type) are
+    # evaluated for the params baked into the name.
+    _key, _params, cat = entry_for_variable(var)
     label = (
         Label(key=cat["label_key"])
         if cat and cat.get("label_key")
@@ -583,8 +748,12 @@ def VariablesTile(project, map_=None, sepal_client=None, legend_port=None):
             logger.exception("could not start the map-toggle worker")
             notifications.error(
                 t("tiles.variables.error_toggle_map", key=key, exc=exc),
-                timeout=ERROR_TOAST_TIMEOUT,
             )
+
+    # Redraws a shown harmonized copy after a display edit (no hooks inside).
+    on_toggle_derived = use_derived_map_toggle(
+        project, map_, notifications, legend_port=legend_port
+    )
 
     pending_add, set_pending_add = solara.use_state(None)
 
@@ -594,7 +763,6 @@ def VariablesTile(project, map_=None, sepal_client=None, legend_port=None):
             logger.warning("on_add: project is None")
             notifications.error(
                 t("tiles.variables.error_no_project"),
-                timeout=ERROR_TOAST_TIMEOUT,
             )
             return
         try:
@@ -609,10 +777,11 @@ def VariablesTile(project, map_=None, sepal_client=None, legend_port=None):
                     p.base_raster = None
                     notifications.warning(
                         t("tiles.variables.error_base_raster_reset", name=old.name),
-                        timeout=ERROR_TOAST_TIMEOUT,
                     )
                 _drop_from_map(key, map_, legend_port)
             p.raw_variables[key] = var
+            # A saved recipe that failed to rebuild is superseded by this layer.
+            p.cloud_variables.pop(key, None)
             # Same freshness gap on_save closes for edits: harmonization's
             # mtime check only catches a source *newer* than its output, so
             # re-adding this key pointed at an OLDER file (after a remove, or
@@ -630,7 +799,6 @@ def VariablesTile(project, map_=None, sepal_client=None, legend_port=None):
             logger.exception("on_add failed")
             notifications.error(
                 t("tiles.variables.error_add_variable", exc=exc),
-                timeout=ERROR_TOAST_TIMEOUT,
             )
 
     def on_add(entry: dict):
@@ -640,7 +808,6 @@ def VariablesTile(project, map_=None, sepal_client=None, legend_port=None):
             logger.warning("on_add: project is None")
             notifications.error(
                 t("tiles.variables.error_no_project"),
-                timeout=ERROR_TOAST_TIMEOUT,
             )
             return
         # Duplicate key (e.g. re-adding a predefined variable that was already
@@ -654,23 +821,51 @@ def VariablesTile(project, map_=None, sepal_client=None, legend_port=None):
         set_editing_key(key)
         modal_open.set(True)
 
+    def _restyle(p, key: str, vis_params):
+        """Display-only save: same files and harmonized copies, new look."""
+        for k in process_actions.apply_display(p, key, vis_params):
+            # Dropped first, so the toggle re-adds the layer in its new style.
+            if k in vars_on_map.value:
+                _drop_from_map(k, map_, legend_port)
+                on_toggle_map(k)
+            if on_toggle_derived is not None and k in derived_on_map.value:
+                drop_derived_from_map(k, map_, legend_port)
+                on_toggle_derived(k)
+        set_editing_key(None)
+        try:
+            p.save()
+        finally:
+            # Published even if the save raises: the UI matches memory (toast says why).
+            project.set(p.model_copy())
+
     def on_save(old_key: str, new_entry: dict):
         p = project.value
         if p is None:
             return
         try:
+            old_var = p.raw_variables.get(old_key)
+            old_entry = (
+                None if old_var is None else _variable_to_entry(old_key, old_var, p)
+            )
+            if old_entry and same_layer(old_entry, new_entry):
+                if _same_vis(old_entry, new_entry):
+                    # Unchanged: a rebuild would swap a download for a cloud layer.
+                    set_editing_key(None)
+                else:
+                    _restyle(p, old_key, new_entry.get("vis_params") or None)
+                return
             old_var = p.raw_variables.pop(old_key, None)
             if is_base_raster(p, old_var):
                 p.base_raster = None
                 notifications.warning(
                     t("tiles.variables.error_base_raster_reset", name=old_var.name),
-                    timeout=ERROR_TOAST_TIMEOUT,
                 )
             # The key may change on edit — drop the stale layer so it doesn't linger.
             _drop_from_map(old_key, map_, legend_port)
             var = _build_variable(new_entry, p)
             new_key = f"{var.name}_{var.year}" if var.year else var.name
             p.raw_variables[new_key] = var
+            p.cloud_variables.pop(new_key, None)  # superseded, as in _do_add
             # An edit is an explicit statement that the layer changed, so its
             # harmonized output must be re-derived. Step 3's freshness check
             # (spatialrisk/harmonization.py) cannot see every edit on its own:
@@ -691,7 +886,6 @@ def VariablesTile(project, map_=None, sepal_client=None, legend_port=None):
             logger.exception("on_save failed")
             notifications.error(
                 t("tiles.variables.error_save_variable", exc=exc),
-                timeout=ERROR_TOAST_TIMEOUT,
             )
 
     pending_remove, set_pending_remove = solara.use_state(None)
@@ -728,14 +922,12 @@ def VariablesTile(project, map_=None, sepal_client=None, legend_port=None):
                 logger.exception("deleting the files of %s failed", key)
                 notifications.error(
                     t("tiles.variables.error_delete_files", exc=exc),
-                    timeout=ERROR_TOAST_TIMEOUT,
                 )
         removed = p.raw_variables.pop(key, None)
         if is_base_raster(p, removed):
             p.base_raster = None
             notifications.warning(
                 t("tiles.variables.error_base_raster_removed", name=removed.name),
-                timeout=ERROR_TOAST_TIMEOUT,
             )
         _drop_from_map(key, map_, legend_port)
         # Saved now, like dataset, model, sample and prediction removals: a
@@ -778,7 +970,6 @@ def VariablesTile(project, map_=None, sepal_client=None, legend_port=None):
             logger.exception("could not start the download worker")
             notifications.error(
                 t("tiles.variables.error_download", exc=exc),
-                timeout=ERROR_TOAST_TIMEOUT,
             )
 
     def on_download(key=None):
@@ -821,28 +1012,34 @@ def VariablesTile(project, map_=None, sepal_client=None, legend_port=None):
             toggling_keys=toggling,
         )
 
-        # Download-all button, below the list. While any download runs it is an
-        # outlined button with the grey hourglass (no spinner, see
-        # HOURGLASS_CSS: grey on the blue fill would read poorly); it stays
-        # clickable for the layers not downloading yet, and with none left it
-        # ignores clicks (sr-busy) instead of fading to disabled grey.
+        # Download-pending button, below the list; gone with nothing to
+        # download. While any download runs it is an outlined button with the
+        # grey hourglass (no spinner, see HOURGLASS_CSS: grey on the blue fill
+        # would read poorly); it stays clickable for the layers not downloading
+        # yet, and with none left it ignores clicks (sr-busy).
         idle_pending = [k for k in pending_geevars if k not in downloading]
         busy = bool(downloading)
         busy_classes = []
         if busy:
             busy_classes = ["sr-hourglass"] if idle_pending else BUSY_CLASSES
         solara.Style(HOURGLASS_CSS)
-        solara.Button(
-            t("tiles.variables.download_button", count=len(idle_pending)),
-            icon_name=BUSY_ICON if busy else "mdi-cloud-download-outline",
-            color=None if busy else "primary",
-            outlined=busy,
-            small=True,
-            block=True,
-            on_click=lambda: on_download(None),
-            disabled=not idle_pending and not busy,
-            classes=busy_classes,
-        )
+        if idle_pending or busy:
+            solara.Button(
+                # Everything already downloading: the plain verb, not a
+                # "0 pending" beside the hourglass.
+                (
+                    t("tiles.variables.download_button", count=len(idle_pending))
+                    if idle_pending
+                    else t("widgets.product_table.verb_download")
+                ),
+                icon_name=BUSY_ICON if busy else "mdi-cloud-download-outline",
+                color=None if busy else "primary",
+                outlined=busy,
+                small=True,
+                block=True,
+                on_click=lambda: on_download(None),
+                classes=busy_classes,
+            )
 
     editing_entry = (
         _variable_to_entry(editing_key, p.raw_variables[editing_key], p)
@@ -857,6 +1054,9 @@ def VariablesTile(project, map_=None, sepal_client=None, legend_port=None):
         initial_entry=editing_entry,
         sepal_client=sepal_client,
         existing_keys=frozenset(p.raw_variables) if p else frozenset(),
+        # For the value probes of a custom Earth Engine layer.
+        gee_interface=getattr(map_, "gee_interface", None),
+        aoi_ee=_current_aoi_ee,
     )
 
     _pending_var = (

@@ -10,7 +10,7 @@ from gui.i18n import t
 from gui.scripts import process_actions
 from gui.scripts.file_prompts import DeletePrompt, delete_prompt
 from gui.scripts.inflight import InflightKeys
-from gui.scripts.notify_bridge import ERROR_TOAST_TIMEOUT, tracked_job
+from gui.scripts.notify_bridge import tracked_job
 from gui.scripts.solara_threads import publish_if_current, spawn_in_context, update_job
 from gui.store.project_writers import writing
 from gui.tile.derived_map import (
@@ -21,6 +21,7 @@ from gui.tile.derived_map import (
 from gui.widget.confirm_dialog import ConfirmDialog
 from gui.widget.derived_layer_dialog import CHANGE_OPS, DerivedLayerDialog
 from gui.widget.help import InfoButton
+from gui.widget.variable_details_dialog import DERIVED, VariableDetailsDialog
 from gui.widget.variable_list import DerivedVariableList
 from spatialrisk.variables.file_cleanup import FilePlan
 
@@ -126,6 +127,8 @@ def PostProcessTile(project, map_=None, legend_port=None):
     pending_remove, set_pending_remove = solara.use_state(None)
     # Reset for every removal — see the same state in Step 3.
     delete_files, set_delete_files = solara.use_state(False)
+    # The row whose read-only Details dialog is open.
+    details_key, set_details_key = solara.use_state(None)
 
     p = project.value
 
@@ -144,7 +147,6 @@ def PostProcessTile(project, map_=None, legend_port=None):
             logger.exception("deleting the files of %s failed", key)
             notifications.error(
                 t("tiles.variables.error_delete_files", exc=exc),
-                timeout=ERROR_TOAST_TIMEOUT,
             )
             removed = True
         if removed:
@@ -170,7 +172,6 @@ def PostProcessTile(project, map_=None, legend_port=None):
         if not derived_inflight.claim(output.key):
             notifications.error(
                 t("tiles.postprocess.already_running", name=output.name),
-                timeout=ERROR_TOAST_TIMEOUT,
             )
             return
 
@@ -206,7 +207,7 @@ def PostProcessTile(project, map_=None, legend_port=None):
                 if entry["op"] in CHANGE_OPS
                 else "tiles.postprocess.error_post_processing"
             )
-            notifications.error(t(failed_key, exc=exc), timeout=ERROR_TOAST_TIMEOUT)
+            notifications.error(t(failed_key, exc=exc))
             return
         logger.info("Derived layer '%s' started (job=%s)", output.name, job_id)
 
@@ -241,6 +242,7 @@ def PostProcessTile(project, map_=None, legend_port=None):
             on_remove=_ask_remove,  # opens the dialog; the tick decides the raster
             jobs=derived_jobs,
             on_dismiss=dismiss_derived_job,
+            on_open=set_details_key,
         )
 
     DerivedLayerDialog(project=project, open_=dialog_open, on_submit=on_submit)
@@ -266,4 +268,10 @@ def PostProcessTile(project, map_=None, legend_port=None):
         on_checkbox=set_delete_files,
         details=_files.details,
         note=_files.note,
+    )
+    VariableDetailsDialog(
+        project=project,
+        kind=DERIVED,
+        key=details_key,
+        on_close=lambda: set_details_key(None),
     )

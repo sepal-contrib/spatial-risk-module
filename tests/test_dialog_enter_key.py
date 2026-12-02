@@ -25,6 +25,7 @@ import ipywidgets
 import pytest
 import reacton
 import solara
+from _notification_host import render_under_notifications
 
 from gui.i18n import t
 
@@ -186,13 +187,20 @@ def test_confirm_dialog_defaults_to_confirm_not_cancel_or_the_secondary_choice()
 
 
 def test_variable_modal_defaults_to_its_submit_button():
-    """The Add Variable modal predates the frame; it tags its own submit."""
+    """The Add Variable modal predates the frame; it tags its own submit.
+
+    Its layer-info popup is a nested dialog with no default: Enter there
+    presses nothing rather than adding the variable behind it.
+    """
     box, rc = reacton.render(
         VariableModal(open_=solara.reactive(True), on_add=lambda entry: None),
         handle_error=False,
     )
     try:
-        assert _label(_only_default(box)) == t("vars.modal.submit_add")
+        defaults = _defaults(box)
+        assert sorted(len(buttons) for buttons in defaults.values()) == [0, 1]
+        (buttons,) = [b for b in defaults.values() if b]
+        assert _label(buttons[0]) == t("common.add")
     finally:
         rc.close()
 
@@ -300,7 +308,7 @@ def test_project_panel_dialogs_each_default_to_their_confirm(tmp_path, monkeypat
     import gui.solara_app as app
 
     monkeypatch.setattr(app, "DATA_DIR", tmp_path)
-    box, rc = reacton.render(app.ProjectPanel(), handle_error=False)
+    box, rc = render_under_notifications(lambda: app.ProjectPanel(), handle_error=False)
     try:
         defaults = _defaults(box)
         # The panel's own New / Manage / Save buttons sit outside any dialog.
@@ -551,7 +559,11 @@ function keydown(target, key, extra) {
   if (!e.propagationStopped) {
     // The focused control's own handler: VSelect opens its menu on Enter.
     if (e.key === "Enter" && target.closest(".v-select")) log.push("menu-opened");
-    for (const fn of listeners.bubble.slice()) fn(e);
+    // jupyter-vuetify (voila, JupyterLab) stops every keydown at its dialog
+    // host: from inside a dialog, nothing bubbles up to document.
+    if (!target.closest(".v-dialog__content")) {
+      for (const fn of listeners.bubble.slice()) fn(e);
+    }
   }
   // The browser's default action: Enter activates a focused button.
   if (e.key === "Enter" && !e.defaultPrevented && target.tagName === "BUTTON") {

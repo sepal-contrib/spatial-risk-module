@@ -54,6 +54,25 @@ def test_jnr_without_model_table_carries_a_caveat(tmp_path):
     assert "observed" in src.caveat.lower()
 
 
+def test_jnr_table_with_model_rates_has_no_caveat(tmp_path):
+    """A table merged with the training-period rates needs no warning."""
+    csv = tmp_path / "defrate_cat_bm_forecast.csv"
+    csv.write_text("cat,nfor,nfor_mod,rate_mod,pixel_area\n1,10,8,0.0,0.09\n")
+    project = _project({"jnr_run": _pred(model_key="jnr", defrate_path=csv)})
+
+    assert resolve_defrate_table(project, "jnr_run").caveat is None
+
+
+def test_jnr_on_its_training_dataset_has_no_caveat(tmp_path):
+    """Its own observed rates are the model's rates there."""
+    csv = tmp_path / "defrate_cat_bm_forecast.csv"
+    csv.write_text("cat,nfor,rate_mod,pixel_area\n1,10,0.0,0.09\n")
+    project = _project({"jnr_run": _pred(model_key="jnr", defrate_path=csv)})
+    project.models = {"jnr": SimpleNamespace(dataset_name="forecast")}
+
+    assert resolve_defrate_table(project, "jnr_run").caveat is None
+
+
 def test_mw_falls_back_to_sibling_path(tmp_path):
     """Moving-window runs find their table beside the raster."""
     prob = tmp_path / "prob_mw_11_forecast.tif"

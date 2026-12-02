@@ -1,0 +1,576 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=960, height=540" />
+    <title>The models: Benchmark and Moving Window</title>
+    <script src="https://cdn.jsdelivr.net/npm/gsap@3.14.2/dist/gsap.min.js"></script>
+    <style>
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        width: 960px;
+        height: 540px;
+        overflow: hidden;
+        background: #f7f8f6;
+      }
+      #root {
+        position: relative;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: #f7f8f6;
+      }
+      #stage {
+        position: absolute;
+        inset: 0;
+      }
+      #stage svg {
+        display: block;
+        width: 960px;
+        height: 540px;
+      }
+    </style>
+  </head>
+  <body>
+    <div
+      id="root"
+      data-composition-id="main"
+      data-start="0"
+      data-duration="17.0"
+      data-width="960"
+      data-height="540"
+    >
+      <div id="stage"></div>
+    </div>
+    <script>
+      // Left, the benchmark splits the forest into stripes by distance to the edge, each twice as wide as the last, up to a threshold, and colours each stripe by its event rate. Right, a window slides over the forest and colours each pixel by the share of events around it; a larger window gives a smoother map.
+      // Generated from the reviewed proposal page; edit here, then bash tools/docs/anim/build.sh models.
+      // Shared helpers (the same in every new composition): palette, cells, frames, arrows, badges.
+      const NS = "http://www.w3.org/2000/svg";
+      const el = (t, a, p) => {
+        const e = document.createElementNS(NS, t);
+        if (a) for (const k in a) e.setAttribute(k, a[k]);
+        if (p) p.appendChild(e);
+        return e;
+      };
+      const K = {
+        ink: "#202124",
+        muted: "#9aa0a6",
+        line: "#dadce0",
+        off: "#eef0ee",
+        white: "#ffffff",
+        forest: "#2e7d32",
+        cleared: "#e6e1d3",
+        event: "#7b2cbf",
+        train: "#1f6fd1",
+        green: "#5bb624",
+        greenInk: "#336f10",
+        nodata: "#d3d6db",
+        blue: "#1d4ed8",
+        risk: ["#fde68a", "#fbbf24", "#f97316", "#d62828"],
+      };
+      const ICONS = [
+        "M12,11.5A2.5,2.5 0 0,1 9.5,9A2.5,2.5 0 0,1 12,6.5A2.5,2.5 0 0,1 14.5,9A2.5,2.5 0 0,1 12,11.5M12,2A7,7 0 0,0 5,9C5,14.25 12,22 12,22C12,22 19,14.25 19,9A7,7 0 0,0 12,2Z",
+        "M12 0L3 7L4.63 8.27L12 14L19.36 8.27L21 7L12 0M19.37 10.73L12 16.47L4.62 10.74L3 12L12 19L21 12L19.37 10.73M19.37 15.73L12 21.47L4.62 15.74L3 17L12 24L21 17L19.37 15.73Z",
+        "M10,4V8H14V4H10M16,4V8H20V4H16M16,10V14H20V10H16M16,16V20H20V16H16M14,20V16H10V20H14M8,20V16H4V20H8M8,14V10H4V14H8M8,8V4H4V8H8M10,14H14V10H10V14M4,2H20A2,2 0 0,1 22,4V20A2,2 0 0,1 20,22H4C2.92,22 2,21.1 2,20V4A2,2 0 0,1 4,2Z",
+        "M17,14H19V17H22V19H19V22H17V19H14V17H17V14M11,16L2,9L11,2L20,9L11,16M11,18.54L12,17.75V18C12,18.71 12.12,19.39 12.35,20L11,21.07L2,14.07L3.62,12.81L11,18.54Z",
+        "M12,3C7.58,3 4,4.79 4,7C4,9.21 7.58,11 12,11C16.42,11 20,9.21 20,7C20,4.79 16.42,3 12,3M4,9V12C4,14.21 7.58,16 12,16C16.42,16 20,14.21 20,12V9C20,11.21 16.42,13 12,13C7.58,13 4,11.21 4,9M4,14V17C4,19.21 7.58,21 12,21C16.42,21 20,19.21 20,17V14C20,16.21 16.42,18 12,18C7.58,18 4,16.21 4,14Z",
+        "M7,11A3,3 0 0,1 10,14A3,3 0 0,1 7,17A3,3 0 0,1 4,14A3,3 0 0,1 7,11M11,3A3,3 0 0,1 14,6A3,3 0 0,1 11,9A3,3 0 0,1 8,6A3,3 0 0,1 11,3M16.6,14.6C18.25,14.6 19.6,15.94 19.6,17.6A3,3 0 0,1 16.6,20.6C14.94,20.6 13.6,19.25 13.6,17.6A3,3 0 0,1 16.6,14.6Z",
+        "M12,3L1,9L12,15L21,10.09V17H23V9M5,13.18V17.18L12,21L19,17.18V13.18L12,17L5,13.18Z",
+        "M15,19L9,16.89V5L15,7.11M20.5,3C20.44,3 20.39,3 20.34,3L15,5.1L9,3L3.36,4.9C3.15,4.97 3,5.15 3,5.38V20.5A0.5,0.5 0 0,0 3.5,21C3.55,21 3.61,21 3.66,20.97L9,18.9L15,21L20.64,19.1C20.85,19 21,18.85 21,18.62V3.5A0.5,0.5 0 0,0 20.5,3Z",
+        "M2,2H4V20H22V22H2V2M9,10A3,3 0 0,1 12,13A3,3 0 0,1 9,16A3,3 0 0,1 6,13A3,3 0 0,1 9,10M13,2A3,3 0 0,1 16,5A3,3 0 0,1 13,8A3,3 0 0,1 10,5A3,3 0 0,1 13,2M18,12A3,3 0 0,1 21,15A3,3 0 0,1 18,18A3,3 0 0,1 15,15A3,3 0 0,1 18,12Z",
+      ];
+      const PIE =
+        "M11,2V22C5.9,21.5 2,17.2 2,12C2,6.8 5.9,2.5 11,2M13,2V11H22C21.5,6.2 17.8,2.5 13,2M13,13V22C17.7,21.5 21.5,17.8 22,13H13Z";
+      const LOCK =
+        "M12,17A2,2 0 0,0 14,15C14,13.89 13.1,13 12,13A2,2 0 0,0 10,15A2,2 0 0,0 12,17M18,8A2,2 0 0,1 20,10V20A2,2 0 0,1 18,22H6A2,2 0 0,1 4,20V10C4,8.89 4.9,8 6,8H7V6A5,5 0 0,1 12,1A5,5 0 0,1 17,6V8H18M12,3A3,3 0 0,0 9,6V8H15V6A3,3 0 0,0 12,3Z";
+      const CHECK = "M21,7L9,19L3.5,13.5L4.91,12.09L9,16.17L19.59,5.59L21,7Z";
+      const rng = (seed) => {
+        let s = seed % 2147483647;
+        if (s <= 0) s += 2147483646;
+        return () => (s = (s * 16807) % 2147483647) / 2147483647;
+      };
+      const hex = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+      const mix = (a, b, t) => {
+        const A = hex(a),
+          B = hex(b);
+        return (
+          "#" +
+          A.map((v, i) =>
+            Math.round(v + (B[i] - v) * Math.max(0, Math.min(1, t)))
+              .toString(16)
+              .padStart(2, "0")
+          ).join("")
+        );
+      };
+      const icon = (p, d, x, y, size, fill) =>
+        el(
+          "path",
+          {
+            d,
+            fill,
+            transform: `translate(${x - size / 2} ${y - size / 2}) scale(${
+              size / 24
+            })`,
+          },
+          p
+        );
+      // distance (8-neighbour steps) from each mask cell to the nearest non-mask cell; 0 off the mask
+      function bfs(mask, C, R) {
+        const N = C * R,
+          d = new Array(N).fill(1e9),
+          q = [];
+        for (let i = 0; i < N; i++)
+          if (!mask[i]) {
+            d[i] = 0;
+            q.push(i);
+          }
+        for (let h = 0; h < q.length; h++) {
+          const i = q[h],
+            x = i % C,
+            y = (i / C) | 0;
+          for (let dy = -1; dy <= 1; dy++)
+            for (let dx = -1; dx <= 1; dx++) {
+              const X = x + dx,
+                Y = y + dy;
+              if (X < 0 || Y < 0 || X >= C || Y >= R) continue;
+              const j = Y * C + X;
+              if (d[j] > d[i] + 1) {
+                d[j] = d[i] + 1;
+                q.push(j);
+              }
+            }
+        }
+        return d.map((v) => (v > 99 ? 99 : v));
+      }
+      function land(C, R, seed, pEv = 0.62) {
+        const r = rng(seed * 7919 + 13),
+          N = C * R,
+          f = new Array(N).fill(1),
+          ph = r() * 6,
+          bx = C * (0.55 + 0.15 * r()),
+          by = R * (0.22 + 0.12 * r()),
+          br = Math.min(C, R) * 0.17;
+        for (let y = 0; y < R; y++)
+          for (let x = 0; x < C; x++) {
+            const i = y * C + x;
+            if (x < C * 0.16 + Math.sin(y * 0.9 + ph) * C * 0.07) f[i] = 0;
+            if ((x - bx) ** 2 + ((y - by) * 1.2) ** 2 < br * br) f[i] = 0;
+            const ly = R * 0.78 - (x / C) * R * 0.3;
+            if (x > C * 0.2 && Math.abs(y - ly) < 0.5) f[i] = 0;
+          }
+        const dist = bfs(f, C, R),
+          ev = f.map((v, i) =>
+            v && r() < pEv * Math.exp(-(dist[i] - 1) / 1.1) ? 1 : 0
+          );
+        return { C, R, N, f, dist, ev, r };
+      }
+      const riskOfDist = (d) => (d <= 1 ? 3 : d <= 2 ? 2 : d <= 4 ? 1 : 0);
+      function cells(p, x0, y0, C, R, s, fill, skip) {
+        const g = el("g", null, p),
+          a = [];
+        for (let y = 0; y < R; y++)
+          for (let x = 0; x < C; x++) {
+            const i = y * C + x;
+            if (skip && skip(i, x, y)) {
+              a.push(null);
+              continue;
+            }
+            a.push(
+              el(
+                "rect",
+                {
+                  x: x0 + x * s,
+                  y: y0 + y * s,
+                  width: s - 1.5,
+                  height: s - 1.5,
+                  rx: Math.min(3, s / 6),
+                  fill: fill(i, x, y),
+                },
+                g
+              )
+            );
+          }
+        return { g, a };
+      }
+      const frame = (p, x, y, w, h) =>
+        el(
+          "rect",
+          {
+            x: x - 5,
+            y: y - 5,
+            width: w + 8.5,
+            height: h + 8.5,
+            rx: 7,
+            fill: "#fff",
+            stroke: K.line,
+          },
+          p
+        );
+      function arrow(p, x1, y1, x2, y2, c, w) {
+        const g = el("g", null, p),
+          a = Math.atan2(y2 - y1, x2 - x1);
+        el(
+          "line",
+          {
+            x1,
+            y1,
+            x2: x2 - 8 * Math.cos(a),
+            y2: y2 - 8 * Math.sin(a),
+            stroke: c,
+            "stroke-width": w || 2.5,
+            "stroke-linecap": "round",
+          },
+          g
+        );
+        el(
+          "path",
+          {
+            d: "M0,0 L-11,-6 L-11,6Z",
+            fill: c,
+            transform: `translate(${x2} ${y2}) rotate(${(a * 180) / Math.PI})`,
+          },
+          g
+        );
+        return g;
+      }
+      const badge = (p, x, y, r, bg, d, fg) => {
+        const g = el("g", null, p);
+        el("circle", { cx: x, cy: y, r, fill: bg }, g);
+        icon(g, d, x, y, r * 1.3, fg);
+        return g;
+      };
+      const pts = (list) =>
+        "M" +
+        list.map((q) => q[0].toFixed(1) + "," + q[1].toFixed(1)).join(" L");
+      const ON = { opacity: 1 },
+        B = {};
+
+      /* ---------- 4. models (benchmark + moving window) ---------- */
+      B.models = (svg) => {
+        const tl = gsap.timeline(),
+          C = 14,
+          R = 10,
+          s = 24,
+          W = C * s,
+          H = R * s,
+          Y = 60,
+          XL = 50,
+          XR = 574,
+          TX = 9;
+        // straight forest edge at column 2; events hand-placed, dense by the edge and in the middle rows
+        const EVL = [
+            [2, 1],
+            [2, 2],
+            [2, 3],
+            [2, 4],
+            [2, 5],
+            [2, 6],
+            [2, 7],
+            [3, 3],
+            [3, 4],
+            [3, 6],
+            [4, 2],
+            [4, 5],
+            [5, 4],
+            [6, 6],
+            [8, 3],
+          ],
+          ev = new Array(C * R).fill(0);
+        EVL.forEach(([x, y]) => (ev[y * C + x] = 1));
+        const inF = (i) => i % C >= 2,
+          band = (i) => {
+            const d = (i % C) - 1;
+            return d <= 1 ? 0 : d <= 3 ? 1 : d <= 7 ? 2 : 3;
+          },
+          SPAN = [
+            [2, 3],
+            [3, 5],
+            [5, 9],
+            [9, 14],
+          ];
+        const base = (i) => (inF(i) ? K.forest : K.cleared),
+          gL = el("g", null, svg),
+          gR = el("g", null, svg);
+        frame(gL, XL, Y, W, H);
+        frame(gR, XR, Y, W, H);
+        const ML = cells(gL, XL, Y, C, R, s, base),
+          MR = cells(gR, XR, Y, C, R, s, base);
+        const evm = (p, x0) =>
+          ev.map((v, i) =>
+            v
+              ? el(
+                  "rect",
+                  {
+                    x: x0 + (i % C) * s + 4,
+                    y: Y + ((i / C) | 0) * s + 4,
+                    width: s - 9.5,
+                    height: s - 9.5,
+                    rx: 2,
+                    fill: "none",
+                    stroke: K.event,
+                    "stroke-width": 2.8,
+                  },
+                  p
+                )
+              : null
+          );
+        evm(gL, XL);
+        const evR = evm(gR, XR);
+        // benchmark: bands of width 1, 2, 4 from the edge, then the threshold
+        const GREY = ["#56614f", "#87937f", "#b9c3b3"];
+        const brk = SPAN.slice(0, 3).map(([a, b]) => {
+          const g = el("g", { opacity: 0 }, gL),
+            x1 = XL + a * s + 2,
+            x2 = XL + b * s - 4,
+            y = Y - 16;
+          el(
+            "path",
+            {
+              d: `M${x1},${y + 8} V${y} H${x2} V${y + 8}`,
+              fill: "none",
+              stroke: K.ink,
+              "stroke-width": 2.4,
+            },
+            g
+          );
+          return g;
+        });
+        const thr = el(
+          "line",
+          {
+            x1: XL + TX * s - 0.75,
+            y1: Y - 28,
+            x2: XL + TX * s - 0.75,
+            y2: Y + H + 12,
+            stroke: K.ink,
+            "stroke-width": 3,
+            "stroke-dasharray": "8 6",
+            opacity: 0,
+          },
+          gL
+        );
+        SPAN.slice(0, 3).forEach(([a, b], k) => {
+          const t = 0.9 + k * 0.7;
+          tl.to(brk[k], { opacity: 1, duration: 0.3 }, t).to(
+            ML.a.filter((c, i) => inF(i) && band(i) === k),
+            { fill: GREY[k], duration: 0.3, stagger: 0.008 },
+            t
+          );
+        });
+        tl.to(thr, { opacity: 1, duration: 0.4 }, 3.1);
+        const by = Y + H + 170,
+          rate = [0, 1, 2, 3].map((k) => {
+            let n = 0,
+              e = 0;
+            for (let i = 0; i < C * R; i++)
+              if (inF(i) && band(i) === k) {
+                n++;
+                e += ev[i];
+              }
+            return e / n;
+          }),
+          mr = Math.max(...rate);
+        el(
+          "line",
+          {
+            x1: XL,
+            y1: by,
+            x2: XL + W,
+            y2: by,
+            stroke: K.ink,
+            "stroke-width": 2,
+          },
+          gL
+        );
+        const bars = SPAN.map(([a, b], k) => {
+          const h = Math.max(4, (rate[k] / mr) * 130),
+            r = el(
+              "rect",
+              {
+                x: XL + a * s + 3,
+                y: by - h,
+                width: (b - a) * s - 6,
+                height: h,
+                rx: 2,
+                fill: k < 3 ? GREY[k] : "#c9cfc8",
+              },
+              gL
+            );
+          gsap.set(r, { scaleY: 0, transformOrigin: "50% 100%" });
+          return r;
+        });
+        tl.to(bars, { scaleY: 1, duration: 0.6, stagger: 0.25 }, 3.6);
+        const RC = [3, 2, 1, 0],
+          fL = ML.a.map((c, i) => i).filter(inF);
+        tl.to(bars, { fill: (k) => K.risk[RC[k]], duration: 0.4 }, 5.1).to(
+          fL.map((i) => ML.a[i]),
+          { fill: (j) => K.risk[RC[band(fL[j])]], duration: 0.4 },
+          5.1
+        );
+        // moving window
+        const local = (i, h) => {
+          const x = i % C,
+            y = (i / C) | 0;
+          let n = 0,
+            e = 0;
+          for (let dy = -h; dy <= h; dy++)
+            for (let dx = -h; dx <= h; dx++) {
+              const X = x + dx,
+                Yy = y + dy;
+              if (X < 0 || Yy < 0 || X >= C || Yy >= R) continue;
+              const j = Yy * C + X;
+              if (inF(j)) {
+                n++;
+                e += ev[j];
+              }
+            }
+          return n ? e / n : 0;
+        };
+        const mwc = (i, h) =>
+          !inF(i)
+            ? K.cleared
+            : i % C >= TX
+            ? K.risk[0]
+            : ((r) => K.risk[r > 0.4 ? 3 : r > 0.2 ? 2 : r > 0.08 ? 1 : 0])(
+                local(i, h)
+              );
+        gsap.set(gR, { opacity: 0.3 });
+        tl.to(gR, { opacity: 1, duration: 0.5 }, 6.3);
+        const clip = el("clipPath", { id: "mwclip" }, svg);
+        el("rect", { x: XR, y: Y, width: W, height: H }, clip);
+        const win = el(
+          "rect",
+          {
+            x: XR,
+            y: Y,
+            width: 5 * s,
+            height: 5 * s,
+            rx: 3,
+            fill: "rgba(255,255,255,.3)",
+            stroke: K.ink,
+            "stroke-width": 3.5,
+            opacity: 0,
+          },
+          el("g", { "clip-path": "url(#mwclip)" }, svg)
+        );
+        const place = (x, y, h) => ({
+          x: XR + (x - h) * s,
+          y: Y + (y - h) * s,
+          width: (2 * h + 1) * s,
+          height: (2 * h + 1) * s,
+        });
+        const stops = [
+          [3, 4],
+          [5, 0],
+          [7, 7],
+        ];
+        tl.set(win, { attr: place(3, 4, 2) }, 6.7).to(
+          win,
+          { opacity: 1, duration: 0.3 },
+          6.7
+        );
+        stops.forEach(([x, y], j) => {
+          const t = 6.7 + j * 1.05,
+            inside = [];
+          if (j)
+            tl.to(
+              win,
+              { attr: place(x, y, 2), duration: 0.45, ease: "power2.inOut" },
+              t
+            );
+          for (let dy = -2; dy <= 2; dy++)
+            for (let dx = -2; dx <= 2; dx++) {
+              const X = x + dx,
+                Yy = y + dy;
+              if (X >= 0 && Yy >= 0 && X < C && Yy < R && evR[Yy * C + X])
+                inside.push(evR[Yy * C + X]);
+            }
+          if (inside.length)
+            tl.fromTo(
+              inside,
+              { scale: 1 },
+              {
+                scale: 1.45,
+                transformOrigin: "50% 50%",
+                duration: 0.18,
+                yoyo: true,
+                repeat: 1,
+              },
+              t + 0.45
+            );
+          tl.to(
+            MR.a[y * C + x],
+            { fill: mwc(y * C + x, 2), duration: 0.25 },
+            t + 0.8
+          );
+        });
+        const T = 10.1,
+          dt = 0.014;
+        tl.to(win, { attr: place(0, 0, 2), duration: 0.3 }, T - 0.35);
+        for (let y = 0; y < R; y++)
+          tl.set(win, { attr: place(0, y, 2) }, T + y * C * dt).to(
+            win,
+            { attr: { x: XR + (C - 3) * s }, duration: C * dt, ease: "none" },
+            T + y * C * dt
+          );
+        tl.to(
+          MR.a,
+          { fill: (i) => mwc(i, 2), duration: 0.15, stagger: dt },
+          T
+        ).to(win, { opacity: 0, duration: 0.3 }, T + C * R * dt + 0.1);
+        // three window sizes on the same map
+        const gy = Y + H + 95,
+          gl = [1, 2, 3].map((h, j) => {
+            const w = (2 * h + 1) * 8,
+              cx = XR + W / 2 + (j - 1) * 90;
+            return el(
+              "rect",
+              {
+                x: cx - w / 2,
+                y: gy - w / 2,
+                width: w,
+                height: w,
+                rx: 2,
+                fill: "#fff",
+                stroke: K.line,
+                "stroke-width": 2.5,
+              },
+              gR
+            );
+          });
+        const pick = (j, t) =>
+          tl
+            .to(gl, { stroke: K.line, strokeWidth: 2.5, duration: 0.25 }, t)
+            .to(gl[j], { stroke: K.ink, strokeWidth: 4, duration: 0.25 }, t);
+        pick(1, T);
+        const T2 = T + C * R * dt + 0.8;
+        pick(0, T2);
+        tl.to(MR.a, { fill: (i) => mwc(i, 1), duration: 0.5 }, T2 + 0.2);
+        pick(2, T2 + 1.6);
+        tl.to(MR.a, { fill: (i) => mwc(i, 3), duration: 0.5 }, T2 + 1.8).to(
+          {},
+          { duration: 1.5 },
+          T2 + 2.3
+        );
+        return tl;
+      };
+
+      window.__timelines = window.__timelines || {};
+      const svg = el(
+        "svg",
+        { viewBox: "0 0 960 540", width: 960, height: 540 },
+        document.getElementById("stage")
+      );
+      const tl = gsap.timeline({ paused: true });
+      tl.add(B.models(svg), 0);
+      tl.set({}, {}, 17.0);
+      window.__timelines["main"] = tl;
+    </script>
+  </body>
+</html>

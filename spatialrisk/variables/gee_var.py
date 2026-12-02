@@ -21,6 +21,14 @@ from spatialrisk.variables.variable import Variable
 logger = logging.getLogger("spatial_risk")
 
 
+def download_path(
+    folder: Path, name: str, year: Optional[int], suffix: str = ".tif"
+) -> Path:
+    """The file a download of ``name``/``year`` writes in ``folder``."""
+    filename = f"{name}_{year}" if year is not None else name
+    return (folder / filename).with_suffix(suffix)
+
+
 class GEEVar(Variable):
     """
     Google Earth Engine-backed variable.
@@ -44,6 +52,8 @@ class GEEVar(Variable):
     # collide with the default sentinel must set this (e.g. a categorical
     # export whose class ids can reach 255).
     export_nodata: Optional[float] = None
+    # Band picked from a multi-band asset; None exports the image as is.
+    band: Optional[str] = None
 
     @model_validator(mode="after")
     def _chk_source(self):
@@ -87,7 +97,8 @@ class GEEVar(Variable):
             if isinstance(self.path, str) and (
                 self.path.startswith("users/") or self.path.startswith("projects/")
             ):
-                self.gee_images = [ee.Image(self.path)]
+                image = ee.Image(self.path)
+                self.gee_images = [image.select([self.band]) if self.band else image]
             else:
                 raise ValueError("gee_images must be provided for download.")
         return self.gee_images
@@ -105,9 +116,12 @@ class GEEVar(Variable):
         question, and it is the same tree the download itself would create.
         """
         extensions = {"vector": ".shp", "raster": ".tif"}
-        filename = f"{self.name}_{self.year}" if self.year is not None else self.name
-        folder = self.project.folders.data_raw_folder
-        return (folder / filename).with_suffix(extensions[self.data_type])
+        return download_path(
+            self.project.folders.data_raw_folder,
+            self.name,
+            self.year,
+            extensions[self.data_type],
+        )
 
     def _download(
         self,
@@ -353,6 +367,7 @@ class GEEVar(Variable):
                     active=True,
                     tags=self.tags.copy(),  # Copy tags from GEEVar
                     vis_params=self.vis_params,
+                    params=self.params,
                     year=self.year,
                 )
                 local_vars.append(local_var)

@@ -133,3 +133,25 @@ def test_a_dialog_listing_files_is_wider():
     """File paths get the wider box."""
     box = _render(details=["data_raw/slope_2020.tif"])
     assert _find(box, vw.Dialog)[0].max_width == "440px"
+
+
+def _confirm_button(box):
+    return next(b for b in _find(box, vw.Btn) if b.children == ["Remove"])
+
+
+def test_confirm_acts_only_while_open():
+    """A click queued behind the first confirm reaches the closed dialog: ignored.
+
+    Callers clear their pending target on confirm, so acting again would run
+    the action on None (e.g. the variable Replace confirm rebuilt ``None``).
+    """
+    calls = []
+    box = _render(on_confirm=lambda: calls.append(1), confirm_label="Remove")
+    _confirm_button(box).fire_event("click", None)
+    assert calls == [1]
+
+    closed = _render(
+        open=False, on_confirm=lambda: calls.append(2), confirm_label="Remove"
+    )
+    _confirm_button(closed).fire_event("click", None)
+    assert calls == [1]

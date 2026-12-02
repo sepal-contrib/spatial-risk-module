@@ -21,6 +21,7 @@ thread's kernel context onto the worker thread — exactly what
 """
 
 import asyncio
+import contextlib
 import threading
 
 
@@ -93,6 +94,27 @@ def update_job(jobs_reactive, job_id, *, skip_if_cancelled=True, **changes):
             else:
                 new_jobs.append(j)
         jobs_reactive.set(new_jobs)
+
+
+@contextlib.contextmanager
+def render_batch():
+    """Collapse the reactive writes made inside into ONE render pass.
+
+    Outside a render, every ``reactive.set`` re-renders the whole app at once;
+    every step tile stays mounted, so that is ~2,000 widgets reconciled per set
+    (~0.3-0.9 s each). Opening the session's render context batches them,
+    reacton's own mechanism: the pass runs once, when the block exits.
+    No-op without a running app (unit tests).
+    """
+    from solara.server import kernel_context
+
+    rc = (
+        kernel_context.get_current_context().app_object
+        if kernel_context.has_current_context()
+        else None
+    )
+    with rc if rc is not None else contextlib.nullcontext():
+        yield
 
 
 def spawn_in_context(target, args=(), *, daemon=True):

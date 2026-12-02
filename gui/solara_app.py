@@ -6,27 +6,27 @@ Run locally:
 
 import asyncio
 import logging
+from contextlib import contextmanager
 from datetime import datetime
 
 import reacton.ipyvuetify as rv
 import solara
 from pysepal import mapping as sm
 from pysepal.logger import setup_logging
-from pysepal.sepalwidgets.vue_app import LocaleSelect, MapApp, ThemeToggle
 from pysepal.solara import (
     NotificationProvider,
     get_current_gee_interface,
     get_current_sepal_client,
+    get_current_theme_state,
     setup_sessions,
     setup_solara_server,
     setup_theme_colors,
     use_notifications,
     with_sepal_sessions,
 )
-from pysepal.solara.locale import resolve_locale_state
-from solara.lab.components.theming import theme
+from pysepal.solara.components.map_app import MapApp
 
-from gui.i18n import get_translator, reset_translator, set_app_locale, t
+from gui.i18n import app_available_locales, t
 from gui.scripts.aoi_io import load_aoi, persist_aoi
 from gui.scripts.map_helpers import (
     add_satellite_basemap,
@@ -34,22 +34,26 @@ from gui.scripts.map_helpers import (
     show_aoi_on_map,
     sync_draw_control_visibility,
 )
-from gui.scripts.notify_bridge import ERROR_TOAST_TIMEOUT, install_task_log_handler
+from gui.scripts.notify_bridge import install_task_log_handler
 from gui.scripts.project_io import (
     delete_project,
     list_project_infos,
+    list_projects,
     load_project,
     project_dir_size,
+    rename_project,
     save_project,
 )
 from gui.scripts.project_ui_helpers import (
     aoi_project_name,
     compute_app_title,
     format_last_saved,
+    format_relative,
     manage_projects_label,
     overwrite_needed,
     validate_project_name,
 )
+from gui.scripts.solara_threads import render_batch, spawn_in_context
 from gui.scripts.tile_proxy import (
     borrow_localtileserver_prefix,
     loopback_bridge_needed,
@@ -62,13 +66,17 @@ from gui.tile.dataset_tile import DatasetTile
 from gui.tile.derived_map import derived_on_map
 from gui.tile.evaluation_tile import EvaluationTile, eval_jobs
 from gui.tile.inference_tile import InferenceTile, inference_jobs, preds_on_map
-from gui.tile.postprocess_tile import PostProcessTile
+from gui.tile.postprocess_tile import PostProcessTile, derived_jobs
 from gui.tile.process_tile import ProcessTile
 from gui.tile.sampling_tile import SamplingTile, samples_on_map, sampling_jobs
 from gui.tile.summary_tile import ProjectSummaryTile
 from gui.tile.toolbox_tile import ToolboxTile, allocation_jobs, density_on_map
 from gui.tile.train_tile import TrainTile, train_jobs
-from gui.tile.variables_tile import VariablesTile, vars_on_map
+from gui.tile.variables_tile import (
+    VariablesTile,
+    restore_cloud_variables,
+    vars_on_map,
+)
 from gui.widget.enter_key import ENTER_DEFAULT, EnterKeyListener
 from gui.widget.manage_projects import ConfirmDeleteProjectDialog, ManageProjectsDialog
 from gui.widget.pipeline_header import PipelineHeader
@@ -107,9 +115,7 @@ setup_solara_server(extra_asset_locations=[])
 
 @solara.lab.on_kernel_start
 def on_kernel_start():
-    """Reset per-kernel state and open the SEPAL sessions."""
-    reset_translator()  # drop the cached translator; Page rebuilds it from the
-    # session LocaleState (the browser resolves the locale, not the config file)
+    """Open the SEPAL sessions."""
     return setup_sessions()
 
 
@@ -138,6 +144,28 @@ def _loopback_bridge_widget():
         return None
 
 
+_CARD = "position: relative; overflow: hidden; border-radius: 6px; padding: 12px;"
+_CARD_LAYER = (
+    "position: absolute; top: 0; right: 0; bottom: 0; left: 0; pointer-events: none;"
+)
+_CARD_ROW = "position: relative; display: flex; align-items: center; gap: 8px;"
+
+
+@contextmanager
+def _tinted_card():
+    """The open (or most recent) project's card: a faint primary fill, thin outline."""
+    with rv.Html(tag="div", style_=_CARD):
+        rv.Html(tag="span", class_="primary", style_=_CARD_LAYER + "opacity: 0.12;")
+        rv.Html(
+            tag="span",
+            class_="primary--text",
+            style_=_CARD_LAYER
+            + "border: thin solid currentColor; border-radius: inherit;",
+        )
+        with rv.Html(tag="div", style_="position: relative; display: grid; gap: 6px;"):
+            yield
+
+
 @solara.component
 def ProjectPanel(on_close=None):
     """Current-project status + New / Load / Save controls (left drawer).
@@ -146,7 +174,7 @@ def ProjectPanel(on_close=None):
     project finishes loading so the user lands back on the map.
     """
     p = app_state.project.value
-    dirty = app_state.project_dirty.value
+    dirty = app_state.project_dirty
     last_saved = app_state.last_saved.value
     notifications = use_notifications()
 
@@ -170,6 +198,12 @@ def ProjectPanel(on_close=None):
     load_busy, set_load_busy = solara.use_state(False)
 
     new_name, set_new_name = solara.use_state("")
+    # The New dialog doubles as the rename form: the project being renamed, or None.
+    rename_target, set_rename_target = solara.use_state(None)
+    rename_error, set_rename_error = solara.use_state(None)
+    sizes = solara.use_reactive(
+        {}
+    )  # {name: bytes on disk}, filled while Manage is open
 
     def refresh_infos():
         """Rescan the saved projects.
@@ -192,14 +226,80 @@ def ProjectPanel(on_close=None):
     saved_count = None if scan_failed.value else len(infos.value)
 
     def existing_names() -> list:
-        return [i.name for i in list_project_infos(DATA_DIR)]
+        return list_projects(DATA_DIR)
+
+    names = tuple(i.name for i in infos.value)
+
+    def measure_sizes():
+        """Count each listed folder in a worker thread; rows show "…" until then."""
+        if not load_open:
+            return
+        for name in names:
+            total = project_dir_size(name)
+            if tuple(i.name for i in infos.value) != names:
+                return  # the list changed: a newer run counts it
+            sizes.set({**sizes.value, name: total})
+
+    solara.lab.use_task(
+        measure_sizes, dependencies=[load_open, names], raise_error=False
+    )
 
     # ---- Manage / Load ---------------------------------------------------
     def open_manage():
         set_load_error(None)
         selected.set(None)
+        sizes.set({})  # counted again, not last time's value
         refresh_infos()
         set_load_open(True)
+
+    def _install(name):
+        """Read a saved project from disk and make it the open one. Raises."""
+        # A job still running on this project holds the copy it started with and
+        # saves it when done: over a fresh load that would undo newer work.
+        if is_writing(name):
+            raise RuntimeError(t("project.load_busy"))
+        loaded = load_project(name)
+        when = next((i.modified for i in infos.value if i.name == name), None)
+        # Restore the saved AOI (sidecar geometry + metadata) so the map can
+        # frame it and the downstream tabs unlock. Set before installing the
+        # project so the load-zoom effect sees it on the same render, and
+        # so AoiTile reads the incoming spec off it on the switch.
+        # restoring_project(): Solara can render BETWEEN these sets, and
+        # the attach-on-select effect must not persist the incoming AOI
+        # into the outgoing project (see AppState.attach_current_aoi).
+        with app_state.restoring_project():
+            # One render pass for the swap instead of one per write (~1 s each
+            # with every step tile mounted); it still lands before the spec
+            # write below, which needs a render in between.
+            with render_batch():
+                restored = load_aoi(DATA_DIR / loaded.project_name, loaded.aoi)
+                app_state.aoi_result.set(restored)
+                # Not-downloaded EE layers come back from their saved recipes;
+                # rebuilding them needs the AOI set just above.
+                lost = restore_cloud_variables(loaded)
+                app_state.load_project_state(loaded, when)
+            # Only after the signal bump: its render resets the picker when
+            # needed (AoiTile) and syncs the draw control's visibility; this
+            # write then refills the picker, which seeds the draw control
+            # synchronously.
+            app_state.aoi_spec.set(restored.spec if restored is not None else None)
+        if lost:
+            notifications.warning(
+                t("project.cloud_variables_not_restored", names=", ".join(lost))
+            )
+
+    def _already_open(name):
+        """Whether ``name`` is the open project, unchanged since load/save.
+
+        A click queued behind the first Load/Continue (the UI is frozen while
+        one installs) must not reload it.
+        """
+        live = app_state.project.value
+        return (
+            live is not None
+            and live.project_name == name
+            and not app_state.project_dirty
+        )
 
     def do_load():
         if delete_task.pending:
@@ -207,22 +307,15 @@ def ProjectPanel(on_close=None):
         name = selected.value
         if not name:
             return
+        if _already_open(name):
+            set_load_open(False)
+            if on_close is not None:
+                on_close()
+            return
         set_load_busy(True)
         set_load_error(None)
         try:
-            loaded = load_project(name)
-            when = next((i.modified for i in infos.value if i.name == name), None)
-            # Restore the saved AOI (sidecar geometry + metadata) so the map can
-            # frame it and the downstream tabs unlock. Set before installing the
-            # project so the load-zoom effect sees it on the same render.
-            # restoring_project(): Solara can render BETWEEN these two sets, and
-            # the attach-on-select effect must not persist the incoming AOI
-            # into the outgoing project (see AppState.attach_current_aoi).
-            with app_state.restoring_project():
-                app_state.aoi_result.set(
-                    load_aoi(DATA_DIR / loaded.project_name, loaded.aoi)
-                )
-                app_state.load_project_state(loaded, when)
+            _install(name)
             notifications.success(t("project.status_loaded", name=name))
             set_load_open(False)
             if on_close is not None:
@@ -232,6 +325,86 @@ def ProjectPanel(on_close=None):
         finally:
             set_load_busy(False)
 
+    def do_continue(name):
+        """The Continue card: open the most recently saved project."""
+        if not _already_open(name):
+            set_load_busy(True)  # renders the spinner before the install blocks
+            try:
+                _install(name)
+            except Exception as exc:
+                notifications.error(str(exc))
+                return
+            finally:
+                set_load_busy(False)
+            notifications.success(t("project.status_loaded", name=name))
+        if on_close is not None:
+            on_close()
+
+    # ---- Rename ----------------------------------------------------------
+    def open_rename(name):
+        if delete_task.pending:
+            return  # a delete is in flight; nothing else may be staged
+        # The open project is read again from disk after the move (its paths
+        # change), so anything not saved yet would be lost.
+        if p is not None and p.project_name == name and (dirty or last_saved is None):
+            notifications.warning(t("project.rename_save_first"))
+            return
+        set_rename_error(None)
+        set_new_name(name)
+        set_rename_target(name)
+        set_new_open(True)
+
+    @solara.lab.use_task(dependencies=None, raise_error=False, prefer_threaded=True)
+    async def rename_task(old, new):
+        """Rename the project off the render thread, like ``delete_task``.
+
+        Moving the folder and reading the open project again take seconds on a
+        network-backed SEPAL home; done in the click handler they would freeze
+        the UI for that long. ``old`` and ``new`` come from the click.
+        """
+        try:
+            await asyncio.to_thread(rename_project, old, new)
+        except FileExistsError:
+            set_rename_error(t("project.name_exists", name=new))
+            return
+        except Exception as exc:
+            set_rename_error(str(exc))
+            return
+        set_new_open(False)
+        set_rename_target(None)
+        if selected.value == old:
+            selected.set(new)
+        refresh_infos()
+        live = app_state.project.value
+        if live is not None and live.project_name == old:
+            # Every path it holds names the old folder: read it again from disk.
+            try:
+                _install(new)
+            except Exception as exc:
+                # Never keep the old name open: its next save would re-create
+                # the folder.
+                app_state.close_project_state()
+                notifications.error(str(exc))
+                return
+        notifications.success(t("project.status_renamed", old=old, name=new))
+
+    def do_rename():
+        old = rename_target
+        validation = validate_project_name(new_name, [])
+        if old is None or not validation.valid or validation.cleaned == old:
+            return  # Rename button is disabled in this state; no-op guard
+        new = validation.cleaned
+        if delete_task.pending:
+            return  # a delete is in flight; nothing else may be staged
+        # A task still saving into the folder would re-create it under the old name.
+        if is_writing(old):
+            set_rename_error(t("project.rename_busy"))
+            return
+        if rename_task.pending:
+            return  # a second click or Enter while the first rename runs
+        set_rename_error(None)
+        rename_task(old, new)
+
     # ---- Delete ----------------------------------------------------------
     def open_delete(info):
         """Row trash button: stage a target and price it."""
@@ -240,7 +413,9 @@ def ProjectPanel(on_close=None):
         delete_error.set(None)  # never carry the last target's failure into this one
         # Priced for this one project only — never per row, so the list stays
         # cheap even with a multi-GB project in it.
-        pending_size.set(project_dir_size(info.name))
+        # measure_sizes has usually counted it already: no folder walk on the click.
+        known = sizes.value.get(info.name)
+        pending_size.set(known if known is not None else project_dir_size(info.name))
         pending_delete.set(info)
 
     def cancel_delete():
@@ -322,10 +497,13 @@ def ProjectPanel(on_close=None):
 
     def _open_new_dialog():
         set_discard_open(False)
+        set_rename_target(None)
         set_new_name("")
         set_new_open(True)
 
     def do_create():
+        if not new_open:
+            return  # a click queued behind the first Create: it closed the dialog
         validation = validate_project_name(new_name, existing_names())
         if not validation.valid:
             return  # Create button is disabled in this state; no-op guard
@@ -352,9 +530,7 @@ def ProjectPanel(on_close=None):
         if delete_task.pending:
             return  # a delete is in flight; nothing else may be staged
         if p is None:
-            notifications.error(
-                t("project.error_no_project_to_save"), timeout=ERROR_TOAST_TIMEOUT
-            )
+            notifications.error(t("project.error_no_project_to_save"))
             return
         if overwrite_needed(p.project_name, last_saved, existing_names()):
             set_overwrite_open(True)
@@ -386,26 +562,65 @@ def ProjectPanel(on_close=None):
                 note = t("project.status_saved_note_no_base")
             notifications.success(t("project.status_saved", path=path, note=note))
         except Exception as exc:
-            notifications.error(str(exc), timeout=ERROR_TOAST_TIMEOUT)
+            notifications.error(str(exc))
 
     # ---- Status block ---------------------------------------------------
     with solara.Column(style="gap: 8px; padding: 8px;"):
         if p is None:
-            # Empty state: one primary action (New), Load secondary, no Save —
-            # a disabled Save here can never become useful, so it's omitted.
-            rv.Icon(
-                children=["mdi-map-marker-plus-outline"],
-                style_="font-size: 40px; opacity: 0.5;",
+            # Empty state: one primary action, Load secondary, no Save — a
+            # disabled Save here can never become useful, so it's omitted.
+            # With saved projects the primary action is Continue (the most
+            # recently saved one); New is primary only when there is none.
+            recent = max(
+                (i for i in infos.value if i.readable),
+                key=lambda i: i.modified,
+                default=None,
             )
-            solara.Text(t("project.empty_heading"), style="font-weight: 600;")
-            solara.Text(
-                t("project.empty_help"),
-                style=MUTED,
-            )
+            if recent is not None:
+                with _tinted_card():
+                    rv.Html(
+                        tag="div",
+                        class_="primary--text",
+                        style_="font-size: 12.5px; font-weight: 500;",
+                        children=[t("project.continue_title")],
+                    )
+                    with rv.Html(tag="div", style_=_CARD_ROW):
+                        solara.Text(
+                            recent.name,
+                            style="font-weight: 700; font-size: 1.1rem; flex: 1; "
+                            "min-width: 0; overflow-wrap: anywhere;",
+                        )
+                        solara.Button(
+                            t("project.button_continue"),
+                            icon_name="mdi-folder-open-outline",
+                            color="primary",
+                            small=True,
+                            loading=load_busy,
+                            disabled=load_busy,
+                            on_click=lambda: do_continue(recent.name),
+                        )
+                    solara.Text(
+                        t(
+                            "project.dialog_load_modified",
+                            time_ago=format_relative(recent.modified, datetime.now()),
+                        ),
+                        style="font-size: 12px; opacity: 0.7;",
+                    )
+            else:
+                rv.Icon(
+                    children=["mdi-map-marker-plus-outline"],
+                    style_="font-size: 40px; opacity: 0.5;",
+                )
+                solara.Text(t("project.empty_heading"), style="font-weight: 600;")
+                solara.Text(
+                    t("project.empty_help"),
+                    style=MUTED,
+                )
             solara.Button(
                 t("project.button_new_project"),
                 icon_name="mdi-plus",
                 color="primary",
+                outlined=recent is not None,
                 small=True,
                 block=True,
                 on_click=open_new,
@@ -423,29 +638,44 @@ def ProjectPanel(on_close=None):
                 on_click=open_manage,
             )
         else:
-            with solara.Row(style="gap: 8px; align-items: center;"):
-                solara.Text(p.project_name, style="font-weight: 600;")
-                rv.Chip(
-                    children=[
-                        t("project.chip_unsaved") if dirty else t("project.chip_saved")
-                    ],
-                    color="warning" if dirty else "primary",
-                    text_color="white",
-                    x_small=True,
+            with _tinted_card():
+                with rv.Html(tag="div", style_=_CARD_ROW):
+                    solara.Text(
+                        p.project_name,
+                        style="font-weight: 700; font-size: 1.1rem; min-width: 0; "
+                        "overflow-wrap: anywhere;",
+                    )
+                    rv.Chip(
+                        children=[
+                            t("project.chip_unsaved")
+                            if dirty
+                            else t("project.chip_saved")
+                        ],
+                        color="warning" if dirty else "primary",
+                        text_color="white",
+                        x_small=True,
+                    )
+                    rv.Spacer()
+                    solara.Button(
+                        icon_name="mdi-pencil-outline",
+                        icon=True,
+                        small=True,
+                        on_click=lambda: open_rename(p.project_name),
+                        attributes={"title": t("project.button_rename")},
+                    )
+                solara.Text(
+                    t(
+                        "project.stats",
+                        raw=len(p.raw_variables),
+                        processed=len(p.processed_variables),
+                        models=len(p.models),
+                    ),
+                    style="font-size: 12px; opacity: 0.7;",
                 )
-            solara.Text(
-                t(
-                    "project.stats",
-                    raw=len(p.raw_variables),
-                    processed=len(p.processed_variables),
-                    models=len(p.models),
-                ),
-                style=MUTED + "font-size: 12px;",
-            )
-            solara.Text(
-                format_last_saved(last_saved, datetime.now()),
-                style=MUTED + "font-size: 12px;",
-            )
+                solara.Text(
+                    format_last_saved(last_saved, datetime.now()),
+                    style="font-size: 12px; opacity: 0.7;",
+                )
             with solara.Row(style="gap: 8px;"):
                 solara.Button(
                     t("project.button_new"),
@@ -476,13 +706,31 @@ def ProjectPanel(on_close=None):
                 )
 
     # ---- New dialog -----------------------------------------------------
-    validation = validate_project_name(new_name, existing_names()) if new_open else None
+    renaming = rename_target is not None
+    validation = (
+        validate_project_name(
+            new_name,
+            # A project's own name is not a clash with itself.
+            [n for n in existing_names() if n != rename_target],
+        )
+        if new_open
+        else None
+    )
     with rv.Dialog(
-        v_model=new_open, on_v_model=set_new_open, max_width="400px", eager=True
+        v_model=new_open,
+        on_v_model=set_new_open,
+        max_width="400px",
+        eager=True,
+        # Closing cannot stop a rename: it would only hide one still running.
+        persistent=rename_task.pending,
     ):
         with rv.Card():
             with rv.CardTitle():
-                solara.Text(t("project.dialog_new_title"))
+                solara.Text(
+                    t("project.dialog_rename_title", name=rename_target)
+                    if renaming
+                    else t("project.dialog_new_title")
+                )
             with rv.CardText():
                 rv.TextField(
                     label=t("project.dialog_new_name_label"),
@@ -494,10 +742,9 @@ def ProjectPanel(on_close=None):
                 )
                 if validation and new_name and not validation.valid:
                     solara.Error(validation.error)
-                if validation and validation.valid and validation.exists:
-                    solara.Warning(
-                        t("project.dialog_new_exists_warning", name=validation.cleaned)
-                    )
+                if renaming and rename_error:
+                    solara.Error(rename_error)
+                if not renaming and validation and validation.exists:
                     solara.Button(
                         t("project.dialog_new_load_instead"),
                         text=True,
@@ -510,13 +757,15 @@ def ProjectPanel(on_close=None):
                     on_click=lambda: set_new_open(False),
                     text=True,
                     small=True,
+                    disabled=rename_task.pending,
                 )
                 solara.Button(
-                    t("common.create"),
-                    on_click=do_create,
+                    t("project.button_rename") if renaming else t("common.create"),
+                    on_click=do_rename if renaming else do_create,
                     color="primary",
                     small=True,
-                    disabled=not (validation and validation.valid),
+                    disabled=not (validation and validation.valid)
+                    or (renaming and validation.cleaned == rename_target),
                     classes=[ENTER_DEFAULT],  # Enter presses it
                 )
 
@@ -589,6 +838,9 @@ def ProjectPanel(on_close=None):
         on_select=selected.set,
         on_load=do_load,
         on_delete=open_delete,
+        on_rename=open_rename,
+        sizes=sizes.value,
+        covered=new_open or target is not None,
         on_cancel=lambda: set_load_open(False),
         # `or delete_task.pending` so the Load button also *looks* disabled while a
         # delete is in flight; the handler-side guard in do_load is what actually
@@ -622,11 +874,12 @@ def WorkflowTabs(map_, gee_interface, sepal_client=None):
     # AoiView never gets to remove its draw control (toolbar + editable drawn
     # shape) from the shared map when the user moves to another step. Mirror
     # the tab state onto the map here. Also keyed on project_loaded_signal
-    # (a load remounts AoiView, whose restore may seed the control back onto
-    # the map while another tab is active) and on the AOI loading flag: the
-    # restore auto-select re-seeds the control from its async task — after
-    # the load-time effect run — and flips loading False right afterwards,
-    # so that flip is what re-hides a task-time re-add on a non-AOI tab.
+    # (the switch's picker reset in AoiTile puts the control back while DRAW
+    # stays selected; child effects run first, so this run re-hides it), on
+    # the spec (do_load writes the restored one only after the bump, and
+    # AoiView's restore then seeds the control back onto the map; this run
+    # re-hides it on a non-AOI tab) and on the AOI loading flag (a Select
+    # re-seeds the control from its task).
     dc_hidden = solara.use_ref(False)
     # Last project_loaded_signal this effect saw: the helper may only drop a
     # remembered hide on a project switch — any other re-run while away
@@ -650,6 +903,7 @@ def WorkflowTabs(map_, gee_interface, sepal_client=None):
         [
             active_tab,
             app_state.project_loaded_signal.value,
+            app_state.aoi_spec.value,
             app_state.loading.value,
         ],
     )
@@ -661,54 +915,72 @@ def WorkflowTabs(map_, gee_interface, sepal_client=None):
         aoi_result=app_state.aoi_result,
     )
 
+    # A step's tile is built on its first visit, then kept (TabsItems hides it):
+    # a load builds the open step, not all nine (~1,760 widgets), and returning
+    # is instant (a rebuild costs 0.8-2.4 s in the browser). AoiTile is built
+    # from the start: it owns the AOI restore on load and the draw control.
+    # Each TabItem stays present (a conditional sibling strips handlers).
+    # A project switch starts over (a new set per project_loaded_signal): the
+    # kept tiles would otherwise all be rebuilt for the new project in the load.
+    visited = solara.use_memo(lambda: {0}, [app_state.project_loaded_signal.value])
+    visited.add(active_tab)
     with rv.TabsItems(v_model=active_tab):
         with rv.TabItem():
             AoiTile(
                 map_=map_,
                 gee_interface=gee_interface,
                 aoi_result=app_state.aoi_result,
+                aoi_spec=app_state.aoi_spec,
                 restore_signal=app_state.project_loaded_signal.value,
                 loading=app_state.loading,
             )
         with rv.TabItem():
-            VariablesTile(
-                project=app_state.project,
-                map_=map_,
-                sepal_client=sepal_client,
-                legend_port=app_state.legend_port,
-            )
+            if 1 in visited:
+                VariablesTile(
+                    project=app_state.project,
+                    map_=map_,
+                    sepal_client=sepal_client,
+                    legend_port=app_state.legend_port,
+                )
         with rv.TabItem():
-            ProcessTile(
-                project=app_state.project,
-                processing=app_state.processing,
-                map_=map_,
-                legend_port=app_state.legend_port,
-            )
+            if 2 in visited:
+                ProcessTile(
+                    project=app_state.project,
+                    processing=app_state.processing,
+                    map_=map_,
+                    legend_port=app_state.legend_port,
+                )
         with rv.TabItem():
-            PostProcessTile(
-                project=app_state.project,
-                map_=map_,
-                legend_port=app_state.legend_port,
-            )
+            if 3 in visited:
+                PostProcessTile(
+                    project=app_state.project,
+                    map_=map_,
+                    legend_port=app_state.legend_port,
+                )
         with rv.TabItem():
-            DatasetTile(project=app_state.project)
+            if 4 in visited:
+                DatasetTile(project=app_state.project)
 
         with rv.TabItem():
-            SamplingTile(project=app_state.project, map_=map_)
+            if 5 in visited:
+                SamplingTile(project=app_state.project, map_=map_)
 
         with rv.TabItem():
-            TrainTile(project=app_state.project)
+            if 6 in visited:
+                TrainTile(project=app_state.project)
 
         with rv.TabItem():
-            InferenceTile(
-                project=app_state.project,
-                map_=map_,
-                sepal_client=sepal_client,
-                legend_port=app_state.legend_port,
-            )
+            if 7 in visited:
+                InferenceTile(
+                    project=app_state.project,
+                    map_=map_,
+                    sepal_client=sepal_client,
+                    legend_port=app_state.legend_port,
+                )
 
         with rv.TabItem():
-            EvaluationTile(project=app_state.project)
+            if 8 in visited:
+                EvaluationTile(project=app_state.project)
 
 
 def legend_props(state, translate) -> dict:
@@ -770,34 +1042,9 @@ def Page():
 
     gee_interface = get_current_gee_interface()
     sepal_client = get_current_sepal_client()
-    theme_toggle = solara.use_memo(lambda: ThemeToggle(), [])
-    locale_state = resolve_locale_state()
-    locale_select = solara.use_memo(
-        lambda: LocaleSelect(translator=get_translator()), []
-    )
-
-    def _bind_locale():
-        # Wired here — NOT in on_kernel_start — because @with_sepal_sessions
-        # creates the session's LocaleState only when Page first renders;
-        # kernel-start would bind the process fallback (Codex review P1).
-        locale_select.bind_locale_state(locale_state)
-
-        def handler(change):
-            set_app_locale(change["new"])
-
-        locale_state.observe(handler, "locale")
-        return lambda: locale_state.unobserve(handler, "locale")
-
-    solara.use_effect(_bind_locale, [id(locale_state)])
-
-    def _observe_theme():
-        def handler(e):
-            return setattr(theme, "dark", e["new"])
-
-        theme_toggle.observe(handler, "dark")
-        return lambda: theme_toggle.unobserve(handler, "dark")
-
-    solara.use_effect(_observe_theme, [])
+    # v4 owns the theme toggle itself (scope-keyed ThemeState); the app just
+    # shares its scope's state with the map and MapApp.
+    theme_state = get_current_theme_state()
 
     def create_map():
         map_ = sm.SepalMap(
@@ -806,7 +1053,7 @@ def Page():
             center=[0, 0],
             gee=True,
             gee_interface=gee_interface,
-            theme_toggle=theme_toggle,
+            theme_state=theme_state,
             fullscreen=True,
         )
         # Second basemap (hidden) so the layers control offers a satellite
@@ -818,11 +1065,13 @@ def Page():
 
     def sync_project_from_aoi():
         aoi = app_state.aoi_result.value
-        if aoi is None or app_state.project.value is not None:
+        # A load sets the AOI before the project: without the restoring check
+        # the render between the two would open a new empty project first.
+        if aoi is None or app_state.project.value is not None or app_state.restoring:
             return
         from spatialrisk.project import Project
 
-        name = aoi_project_name(aoi.name, datetime.now())
+        name = aoi_project_name(aoi.name, datetime.now(), list_projects(DATA_DIR))
         app_state.project.set(Project(project_name=name))
 
     solara.use_effect(sync_project_from_aoi, [app_state.aoi_result.value])
@@ -862,7 +1111,14 @@ def Page():
         preds_on_map.set(set())
         density_on_map.set(set())
         app_state.clear_legends()
-        show_aoi_on_map(sepal_map, app_state.aoi_result.value)
+        aoi = app_state.aoi_result.value
+        if aoi is not None and getattr(aoi, "gdf", None) is None:
+            # A GEE-only AOI frames via an Earth Engine bounds query (~1 s):
+            # never on the render path, which blocks the whole session.
+            # shortcut: a late zoom can land after a quick switch to another project.
+            spawn_in_context(show_aoi_on_map, (sepal_map, aoi))
+        else:
+            show_aoi_on_map(sepal_map, aoi)
 
     solara.use_effect(render_map_on_switch, [project_loaded_signal])
 
@@ -871,6 +1127,7 @@ def Page():
     # previous project's runs need clearing on switch.
     def reset_jobs_on_load():
         train_jobs.set([])
+        derived_jobs.set([])
         inference_jobs.set([])
         eval_jobs.set([])
         sampling_jobs.set([])
@@ -878,139 +1135,14 @@ def Page():
 
     solara.use_effect(reset_jobs_on_load, [project_loaded_signal])
 
-    def _seed_test_aoi():
-        import os
-
-        if os.getenv("SOLARA_TEST", "false").lower() != "true":
-            return
-        if app_state.aoi_result.value is not None:
-            return
-        import geopandas as gpd
-        from pysepal.solara.components.aoi import AoiResult
-        from shapely.geometry import box
-
-        gdf = gpd.GeoDataFrame(
-            {"name": ["San Marino"]},
-            geometry=[box(12.403, 43.893, 12.517, 43.993)],
-            crs="EPSG:4326",
-        )
-        logger.debug("SOLARA_TEST: seeding AOI with San Marino")
-        app_state.aoi_result.set(AoiResult(method="DRAW", name="San Marino", gdf=gdf))
-
-    # Test AOI seeding disabled for now — start from an empty project.
-    # (SOLARA_TEST stays on; re-enable by uncommenting the line below.)
-    # solara.use_effect(_seed_test_aoi, [])
-
-    def _seed_test_variables():
-        import os
-
-        if os.getenv("SOLARA_TEST", "false").lower() != "true":
-            return
-        p = app_state.project.value
-        aoi_result = app_state.aoi_result.value
-        if p is None or p.raw_variables or aoi_result is None:
-            return
-        from gui.scripts.predefined_variables import (
-            PREDEFINED_CATALOGUE,
-            get_aoi_ee_feature,
-        )
-        from spatialrisk.variables.gee_var import GEEVar
-        from spatialrisk.variables.models import DataType, RasterType
-
-        GEEVar.model_rebuild()
-        aoi_ee = get_aoi_ee_feature(aoi_result.gdf)
-
-        # Non-temporal variables
-        for name in ["altitude", "slope", "protected_area", "roads", "rivers", "subj"]:
-            cat = PREDEFINED_CATALOGUE[name]
-            image = cat["get_image"](aoi_ee)
-            p.raw_variables[name] = GEEVar(
-                name=name,
-                data_type=DataType.raster,
-                raster_type=RasterType(cat["raster_type"]),
-                gee_images=[image],
-                aoi=aoi_ee,
-                project=p,
-            )
-
-        # Temporal variables
-        for name, years in [
-            ("forest_gfc", [2015, 2020, 2024]),
-            ("towns", [2015, 2020]),
-        ]:
-            cat = PREDEFINED_CATALOGUE[name]
-            for year in years:
-                key = f"{name}_{year}"
-                image = cat["get_image"](aoi_ee, year)
-                p.raw_variables[key] = GEEVar(
-                    name=name,
-                    data_type=DataType.raster,
-                    raster_type=RasterType(cat["raster_type"]),
-                    gee_images=[image],
-                    aoi=aoi_ee,
-                    project=p,
-                    year=year,
-                )
-
-        p.base_raster = p.raw_variables["altitude"]
-
-        # Seed dummy processed variables so the Dataset tab is usable
-        from pathlib import Path
-
-        from spatialrisk.variables.local_raster_var import LocalRasterVar
-
-        LocalRasterVar.model_rebuild()
-
-        for name in ["altitude", "slope", "protected_area", "roads", "rivers", "subj"]:
-            cat = PREDEFINED_CATALOGUE[name]
-            p.processed_variables[name] = LocalRasterVar(
-                name=name,
-                path=Path(f"/tmp/processed/{name}.tif"),
-                raster_type=RasterType(cat["raster_type"]),
-                data_type=DataType.raster,
-                project=p,
-            )
-        for name, years in [
-            ("forest_gfc", [2015, 2020, 2024]),
-            ("towns", [2015, 2020]),
-        ]:
-            cat = PREDEFINED_CATALOGUE[name]
-            for yr in years:
-                key = f"{name}_{yr}"
-                p.processed_variables[key] = LocalRasterVar(
-                    name=name,
-                    path=Path(f"/tmp/processed/{key}.tif"),
-                    raster_type=RasterType(cat["raster_type"]),
-                    data_type=DataType.raster,
-                    year=yr,
-                    project=p,
-                )
-
-        logger.debug(
-            "SOLARA_TEST: seeded %d raw + %d processed variables",
-            len(p.raw_variables),
-            len(p.processed_variables),
-        )
-        app_state.project.set(p.model_copy())
-
-    # Test variable seeding disabled for now — Step 2 starts with no variables.
-    # (SOLARA_TEST stays on; re-enable by uncommenting the line below.)
-    # solara.use_effect(_seed_test_variables, [app_state.project.value])
-
-    # Test model/prediction seeding removed: it injected a fake GLM model and a
-    # prediction pointing at a nonexistent /tmp path into whatever real project
-    # was open, which the next save then persisted.
-
-    # Handle to the MapApp widget, captured after mount (see _capture_map_app
-    # below), so we can imperatively close its step-dialog from inside a tile.
-    map_app_ref = solara.use_ref(None)
+    # The shell owns its step state and only acts on a CHANGE of the prop, so
+    # mirror it here (on_current_step) to be able to change it. Starts on step
+    # id 1: the Project dialog auto-opens at startup.
+    current_step, set_current_step = solara.use_state(1)
 
     def close_project_dialog():
-        """Close the Project step-dialog (mirrors MapApp's deactivate path)."""
-        widget = map_app_ref.current
-        if widget is not None:
-            widget.step_open = False
-            widget.current_step = None
+        """Close the Project step-dialog (None = back to the map)."""
+        set_current_step(None)
 
     # Left drawer: Project controls + read-only Project Summary (both open as dialogs)
     steps_data = [
@@ -1080,9 +1212,7 @@ def Page():
     # ENTER_DEFAULT); the key is read in the browser, see gui/widget/enter_key.
     EnterKeyListener()
 
-    app_title = compute_app_title(
-        app_state.project.value, app_state.project_dirty.value
-    )
+    app_title = compute_app_title(app_state.project.value, app_state.project_dirty)
 
     # jupyter-loopback comm bridge, mounted in the page from the first render
     # so tile-URL interception is live before any local tile layer is added
@@ -1092,23 +1222,25 @@ def Page():
         solara.display(loopback_bridge)
 
     # Kernel-scoped notification bus + UI (toasts top-right, task pill
-    # bottom-right). Mounted BEFORE the MapApp element so the bus exists by the
-    # time the workflow tiles first render — their use_notifications() then
-    # resolves a real Notifier instead of a first-render NoopNotifier.
+    # bottom-right). Mounted BEFORE the MapApp shell so the bus exists by the
+    # time the workflow tiles first render — pysepal 4's use_notifications()
+    # raises NotificationProviderError, not a first-render NoopNotifier, when
+    # nothing is mounted yet.
     NotificationProvider()
 
     # Floating layer legend (bottom-center over the map). Mounted before MapApp,
     # like NotificationProvider, so it is present from the first render.
     MapLegend(app_state)
 
-    map_app_el = MapApp.element(
+    MapApp(
         app_title=app_title,
         app_icon="mdi-tree",
         main_map=[sepal_map],
         steps_data=steps_data,
-        initial_step=1,  # auto-open the Project dialog (step id 1) at startup
-        theme_toggle=[theme_toggle],
-        language_selector=[locale_select],
+        current_step=current_step,
+        on_current_step=set_current_step,
+        theme_state=theme_state,
+        locales=app_available_locales(),
         right_panel_config=right_panel_config,
         right_panel_content=right_panel_content,
         right_panel_open=True,
@@ -1118,18 +1250,8 @@ def Page():
         repo_url="https://github.com/sepal-contrib/spatial-risk-module",
         # no hosted docs yet — GitHub's rendered Sphinx index stands in (the
         # MapApp fallback of <repo>/blob/main/doc/en.rst does not exist here)
-        docs_url="https://github.com/sepal-contrib/spatial-risk-module/blob/main/docs/source/index.rst",
+        docs_url="https://docs.sepal.io/en/latest/modules/dwn/spatial_risk.html",
     )
-
-    # Grab the realized MapApp widget so close_project_dialog() can drive its
-    # step-dialog traits. Recaptured each render (cheap, element is stable).
-    def _capture_map_app():
-        try:
-            map_app_ref.current = solara.get_widget(map_app_el)
-        except Exception:  # pragma: no cover - defensive (pre-mount)
-            pass
-
-    solara.use_effect(_capture_map_app, [map_app_el])
 
 
 routes = [

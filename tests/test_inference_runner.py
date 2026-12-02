@@ -9,6 +9,8 @@ from gui.scripts.inference_runner import run_inference
 
 
 class _RecordingModel:
+    dataset_name = "calibration"  # trained on the dataset _project serves
+
     def __init__(self):
         self.apply_calls = []
 
@@ -228,6 +230,18 @@ def test_jnr_model_apply_gets_time_interval():
     assert args[1] is proj.get_dataset("calibration")  # dataset positional arg
     assert kwargs["time_interval"] == 5
     assert kwargs["deforate_model"] is None
+
+
+def test_jnr_on_another_dataset_uses_the_training_rates():
+    """Like deforisk's validation step: the model period's rates, not its own."""
+    m = _RecordingModel()
+    m.dataset_name = "training"
+    m.training_rates = lambda ds, ti: (ds.name, ti)
+    proj = _project(m, "jnr_calibration_jnr")
+    run_inference(proj, "jnr_calibration_jnr", "validation")
+    (_args, kwargs) = m.apply_calls[0]
+    # _project serves one dataset (named "calibration") for every name.
+    assert kwargs["deforate_model"] == ("calibration", 5)
 
 
 def test_mw_model_apply_returns_multiple_and_uses_output_folder():

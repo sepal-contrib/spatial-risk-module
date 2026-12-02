@@ -13,8 +13,8 @@ from pathlib import Path
 
 import ipyvuetify as vw
 import pytest
-import reacton
 import solara
+from _notification_host import render_under_notifications
 from pysepal.solara.notifications.bus import NotificationBus
 from pysepal.solara.notifications.notifier import Notifier
 from pysepal.solara.notifications.state import ToastType
@@ -83,8 +83,10 @@ def _project(with_base=True):
 
 def _render(project):
     t("common.close")  # prime the catalog (first t() inside a first render)
-    box, rc = reacton.render(
-        process_tile.ProcessTile(project=project, processing=solara.reactive(False)),
+    box, rc = render_under_notifications(
+        lambda: process_tile.ProcessTile(
+            project=project, processing=solara.reactive(False)
+        ),
         handle_error=False,
     )
     _settle(rc)
@@ -334,11 +336,13 @@ def test_the_strip_stops_inviting_a_change_while_a_warp_runs(monkeypatch):
 
 def _row_hammers(rc):
     """The per-row harmonize buttons (the bulk one carries a label as well)."""
-    label = t("tiles.process.harmonize_all_button")
+    # The bulk label carries a count ("Harmonize 2 pending"): match its prefix.
+    label = t("widgets.product_table.verb_harmonize")
     return [
         b
         for b in rc.find(vw.Btn).widgets
-        if "mdi-hammer" in list(_leaves(b)) and label not in list(_leaves(b))
+        if "mdi-play" in list(_leaves(b))
+        and not any(s.startswith(label) for s in _leaves(b))
     ]
 
 

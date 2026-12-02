@@ -13,8 +13,8 @@ import threading
 import time
 
 import ipyvuetify as vw
-import reacton
 import solara
+from _notification_host import render_under_notifications
 
 from gui.i18n import t
 from gui.tile import process_tile
@@ -142,8 +142,8 @@ def _render_process_tile(project, processing=None):
     # value, which raises.
     if processing is None:
         processing = solara.reactive(False)
-    box, rc = reacton.render(
-        process_tile.ProcessTile(project=project, processing=processing),
+    box, rc = render_under_notifications(
+        lambda: process_tile.ProcessTile(project=project, processing=processing),
         handle_error=False,
     )
     return rc
@@ -194,8 +194,13 @@ def _harmonize_all(rc):
             else:
                 yield from leaves(c)
 
-    label = t("tiles.process.harmonize_all_button")
-    hits = [b for b in rc.find(vw.Btn).widgets if label in list(leaves(b))]
+    # The label carries a count ("Harmonize missing (2)"): match what precedes it.
+    label = t("widgets.product_table.verb_harmonize")
+    hits = [
+        b
+        for b in rc.find(vw.Btn).widgets
+        if any(s.startswith(label) for s in leaves(b))
+    ]
     assert len(hits) == 1, f"expected one {label!r} button, got {len(hits)}"
     return hits[0]
 

@@ -115,6 +115,8 @@ class JNRBenchmarkModel(BaseRiskModel):
 
     # Defrate CSV paths produced by apply(), keyed by period name
     defrate_files: Dict[str, Path] = Field(default_factory=dict)
+    # Training-period rate table (see training_rates); cleared by fit().
+    training_rates_path: Optional[Path] = None
 
     def output_files(self) -> List[Path]:
         """JNR's fit()-time artifacts (tab_dist.csv + png).
@@ -130,6 +132,9 @@ class JNRBenchmarkModel(BaseRiskModel):
                 for p in (self.stats.tab_dist_path, self.stats.perc_dist_png)
                 if p
             )
+        # Predictions copy its rates into their own table, so it is the model's.
+        if self.training_rates_path:
+            files.append(Path(self.training_rates_path))
         return files
 
     # ------------------------------------------------------------------
@@ -333,6 +338,9 @@ class JNRBenchmarkModel(BaseRiskModel):
             print(f"  ⚠ model statistics skipped: {exc}")
             self.stats = None
 
+        # New dist_bins make the old training-period rate table stale.
+        self.training_rates_path = None
+
         # Populate serialisable metadata (mirrors _prepare_samples() pattern)
         self.target_name = (
             active.target.name if active.target is not None else defor_var_obj.name
@@ -347,6 +355,68 @@ class JNRBenchmarkModel(BaseRiskModel):
         self.trained = True
         print(f"✓ JNR fit complete — trained_at={self.trained_at}")
         return self
+
+    def _map_and_rates(
+        self, active, output_file, defrate_tab, time_interval, deforate_model
+    ) -> None:
+        """Write *active*'s vulnerability map and its per-class rate table."""
+        from spatialrisk.rmj import deforrate, vulnerability_map
+
+        # This period's forest-loss layer is not the one fit() saw, so it gets
+        # the same binary check.
+        defor_var_obj = self._resolve_defor_var(active)
+        deforrate.validate_binary_defor(
+            defor_var_obj.path, layer_name=defor_var_obj.name
+        )
+        forest_file = self._get_feature(active, self.forest_var)
+
+        # Step 1: Vulnerability map
+        vulnerability_map(
+            forest_file=forest_file,
+            forest_edge_file=self._get_feature(active, self.forest_edge_var),
+            dist_bins=self.dist_bins,
+            subj_file=self._get_feature(active, self.subj_var),
+            output_file=output_file,
+            blk_rows=self.blk_rows,
+            verbose=False,
+        )
+
+        # Step 2: Deforestation rate per class (native two-layer)
+        deforrate.defrate_per_class(
+            defor_file=defor_var_obj.path,
+            forest_file=forest_file,
+            vulnerability_file=output_file,
+            time_interval=time_interval,
+            tab_file_defrate=defrate_tab,
+            deforate_model=(
+                Path(deforate_model) if deforate_model is not None else None
+            ),
+            blk_rows=self.blk_rows,
+        )
+
+    def training_rates(self, dataset: Any, time_interval: int) -> Path:
+        """Per-class rate table of the training period, built once per fit.
+
+        The JNR benchmark predicts any other period with the rates of the
+        model's own period (riskmapjnr ``deforate_model``; deforisk passes the
+        calibration table for validation, the historical one for forecast).
+        Without it each prediction's rates are the deforestation observed in
+        the period being predicted. *dataset* is the training dataset.
+        """
+        import tempfile
+
+        if self.training_rates_path and Path(self.training_rates_path).exists():
+            return Path(self.training_rates_path)
+        period_dir = self._resolve_output_folder() / self.dataset_name
+        period_dir.mkdir(parents=True, exist_ok=True)
+        table = period_dir / f"defrate_model_{self.name or self.dataset_name}.csv"
+        # Only the table is kept: the training-period map is a by-product.
+        with tempfile.TemporaryDirectory(dir=period_dir) as tmp:
+            self._map_and_rates(
+                dataset, Path(tmp) / "vulnerability.tif", table, time_interval, None
+            )
+        self.training_rates_path = table
+        return table
 
     # ------------------------------------------------------------------
     # Apply
@@ -388,8 +458,6 @@ class JNRBenchmarkModel(BaseRiskModel):
         Path
             Path to the written vulnerability GeoTIFF.
         """
-        from spatialrisk.rmj import deforrate, vulnerability_map
-
         if not self.dist_bins:
             raise RuntimeError("Model has not been fitted. Call fit() first.")
         if self.dist_thresh is None:
@@ -408,17 +476,6 @@ class JNRBenchmarkModel(BaseRiskModel):
                 "Provide the number of years in the period, e.g. time_interval=5."
             )
 
-        # Extract file paths from dataset. This period's forest-loss layer is
-        # not the one fit() saw, so it gets the same binary check.
-        defor_var_obj = self._resolve_defor_var(active)
-        deforrate.validate_binary_defor(
-            defor_var_obj.path, layer_name=defor_var_obj.name
-        )
-        deforestation_file = defor_var_obj.path
-        forest_file = self._get_feature(active, self.forest_var)
-        forest_edge_file = self._get_feature(active, self.forest_edge_var)
-        subj_file = self._get_feature(active, self.subj_var)
-
         period = active.name or self.name
 
         output_file = Path(output_file)
@@ -427,29 +484,8 @@ class JNRBenchmarkModel(BaseRiskModel):
         defrate_tab = output_file.parent / f"defrate_cat_bm_{period}.csv"
 
         print(f"\n🗺  JNR apply — period='{period}' → {output_file.name}")
-
-        # Step 1: Vulnerability map
-        vulnerability_map(
-            forest_file=forest_file,
-            forest_edge_file=forest_edge_file,
-            dist_bins=self.dist_bins,
-            subj_file=subj_file,
-            output_file=output_file,
-            blk_rows=self.blk_rows,
-            verbose=False,
-        )
-
-        # Step 2: Deforestation rate per class (native two-layer)
-        deforrate.defrate_per_class(
-            defor_file=deforestation_file,
-            forest_file=forest_file,
-            vulnerability_file=output_file,
-            time_interval=time_interval,
-            tab_file_defrate=defrate_tab,
-            deforate_model=(
-                Path(deforate_model) if deforate_model is not None else None
-            ),
-            blk_rows=self.blk_rows,
+        self._map_and_rates(
+            active, output_file, defrate_tab, time_interval, deforate_model
         )
 
         # Store defrate path for use in subsequent apply() calls

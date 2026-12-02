@@ -1,6 +1,7 @@
 {
   "common": {
     "save": "Save",
+    "add": "Add",
     "load": "Load",
     "cancel": "Cancel",
     "create": "Create",
@@ -13,6 +14,7 @@
     "new": "New",
     "yes": "Yes",
     "no": "No",
+    "raster_type": { "categorical": "Categorical", "continuous": "Continuous" },
     "_test_fmt": "hello {name}",
     "_test_one": "{n} item",
     "_test_other": "{n} items"
@@ -27,15 +29,26 @@
       "present": "Present",
       "stable": "Stable",
       "loss": "Forest loss",
+      "logged": "Logged",
       "gain": "Forest gain",
       "non_forest": "Non-forest",
-      "forest": "Forest"
+      "forest": "Forest",
+      "burned": "Burned",
+      "unburned": "Not burned",
+      "fire": "Fire",
+      "no_fire": "No fire",
+      "degraded": "Forest degradation"
     },
     "note": { "random_classes": "Categorical — colours assigned at random" },
     "unit": {
       "m_value": "{value} m",
       "deg_value": "{value}°",
-      "plain_value": "{value}"
+      "pct_value": "{value} %",
+      "plain_value": "{value}",
+      "days_value": "{value} d",
+      "mw_value": "{value} MW",
+      "years_value": "{value} yr",
+      "mm_value": "{value} mm"
     }
   }
 }

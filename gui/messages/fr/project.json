@@ -11,7 +11,6 @@
     "stats": "{raw} brutes · {processed} harmonisées · {models} modèles",
     "dialog_new_title": "Nouveau projet",
     "dialog_new_name_label": "Nom du projet",
-    "dialog_new_exists_warning": "Un projet nommé '{name}' existe déjà — l'enregistrement l'écrasera.",
     "dialog_new_load_instead": "Le charger à la place",
     "dialog_discard_title": "Abandonner les modifications non enregistrées ?",
     "dialog_discard_message": "Le projet '{name}' a des modifications non enregistrées. Créer un nouveau projet les abandonnera.",
@@ -45,7 +44,18 @@
     "status_deleted": "Projet '{name}' supprimé.",
     "chip_models_trained": " ({trained} entraînés)",
     "validation_empty_name": "Le nom ne peut pas être vide",
-    "validation_invalid_chars": "Utilisez uniquement des lettres, chiffres, espaces, tirets et tirets bas"
+    "validation_invalid_chars": "Utilisez uniquement des lettres, chiffres, espaces, tirets et tirets bas",
+    "button_rename": "Renommer",
+    "button_continue": "Reprendre",
+    "continue_title": "Reprendre là où vous vous étiez arrêté",
+    "dialog_rename_title": "Renommer '{name}'",
+    "name_exists": "Un projet nommé '{name}' existe déjà.",
+    "load_busy": "Une tâche en arrière-plan écrit encore dans ce projet. Attendez qu'elle se termine avant de le recharger.",
+    "rename_busy": "Une tâche en arrière-plan écrit encore dans ce projet. Attendez qu'elle se termine avant de renommer.",
+    "rename_save_first": "Enregistrez le projet avant de le renommer.",
+    "status_renamed": "Projet '{old}' renommé en '{name}'.",
+    "size_on_disk": "Taille sur le disque",
+    "cloud_variables_not_restored": "Certaines couches cloud n'ont pas pu être reconstruites et ne sont pas listées : {names}. Elles restent enregistrées dans le projet ; rechargez-le quand Earth Engine est joignable."
   },
   "time": {
     "just_now": "à l'instant",

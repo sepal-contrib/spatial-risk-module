@@ -10,14 +10,14 @@ license = {text = "MIT"}
 # binary with no PyPI package) and python itself (see requires-python).
 dependencies = [
     "dask[distributed]", # distributed: dask.distributed is imported
-    "ee-client>=3.2.0,<4", # <3.1.1 binds one httpx pool to the first event loop; the sync/async GEEInterface bridge needs the per-loop resources of 3.1.1+
+    "ee-client>=3.4.0,<4", # pysepal 4.2 floor (<3.1.1 also bound one httpx pool to the first event loop)
     "fiona",
     "forestatrisk>=1.3.2",
     "formulaic",
     "gdal[numpy]==3.12.*",
     "geedim==2.0.*",
     "geopandas",
-    "ipecharts==1.4.*",
+    "ipecharts>=1.4.2,<1.5", # 1.4.2 resizes a chart with its container (ResizeObserver)
     "ipykernel",
     "ipyleaflet",
     "ipyvuetify<3", # ipyvuetify 3 introduces breaking changes; keep the pre-3 API
@@ -40,7 +40,7 @@ dependencies = [
     "scipy",
     "setuptools",
     "shapely",
-    "solara",
+    "solara>=1.64.1,<2", # pysepal 4.2 floor; conda-forge tops out at 1.58.2
     "vectortileserver==0.3.0",
     "voila",
     "wheel",
@@ -49,9 +49,8 @@ dependencies = [
     # SEPAL's custom Earth Engine build; it replaces the stock earthengine-api,
     # whose v1.1.5rc0 conflicts with pysepal's earthengine-api>1.6.0.
     "earthengine-api @ git+https://github.com/openforis/earthengine-api.git@v1.6.14#subdirectory=python",
-    # pysepal fork, spatial-risk integration branch (browser locale, AOI restore,
-    # PMTiles layers, GEE event-loop fixes on top of v3.8.0).
-    "pysepal @ git+https://github.com/SerafiniJose/pysepal.git@spatial-risk",
+    # Upstream release; replaces the SerafiniJose/pysepal@spatial-risk fork pin.
+    "pysepal==4.2.0",
     # Stock release; tiles use jupyter-server-proxy, not its comm bridge.
     "jupyter-loopback[comm]==0.3.3",
 ]
@@ -98,6 +97,7 @@ convention = "google"
 [tool.ruff.per-file-ignores]
 "*/__init__.py" = ["F403"] # unable to detect undefined names | hide internal structure
 "setup.py" = ["D100"] # nothing to see there
+"tools/**" = ["D", "E501", "RUF100"] # dev scripts that build the user guide
 
 [tool.codespell]
 # Real Spanish, French and Portuguese words in the message catalogues that
@@ -106,4 +106,12 @@ convention = "google"
 # "determine"). Extend this when adding a locale, after checking each hit is a
 # genuine word and not a real typo. "reencode" is ours: the identifier
 # reencode_in_place, which codespell reads as a misspelling of "re-encode".
-ignore-words-list = "absolue,absorve,ajustement,alignement,ans,anual,approche,attendent,bloc,bord,celles,clases,classe,complet,considere,conter,continuos,continus,convient,eles,erro,espaces,exemple,existant,explicite,fixe,fonction,formule,formules,garantie,gere,hace,initiales,interprete,itens,limite,medias,momento,nome,nomes,pares,persistant,posible,projet,projets,reencode,relie,requiere,ressource,ser,somme,termine,termo,transforme,valide,vetor"
+# The guide's translations are checked by their translators, not by an English
+# dictionary. "inout" is GSAP's easing suffix (power2.inOut) in the animations.
+skip = "doc/_locale/*,doc/es.rst,doc/fr.rst,doc/pt.rst"
+ignore-words-list = "inout,absolue,absorve,ajustement,alignement,ans,anual,aplicable,approche,attendent,bloc,bord,celles,clases,classe,complet,considere,conter,continuos,continus,convient,eles,erro,espaces,exemple,existant,explicite,fixe,fonction,formule,formules,garantie,gere,groupe,groupes,hace,historial,incluse,initiales,interprete,itens,limite,medias,mesure,mesures,momento,nome,nomes,pares,persistant,posible,projet,projets,reencode,relie,requiere,ressource,ser,somme,termine,termo,transforme,valide,vetor"
+
+[tool.doc8]
+# docs.sepal.io takes the guide as one file per language, one paragraph per
+# line, kept line-for-line in step across languages.
+ignore-path-errors = ["doc/en.rst;D001", "doc/es.rst;D001", "doc/fr.rst;D001", "doc/pt.rst;D001"]
