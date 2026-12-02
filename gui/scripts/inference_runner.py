@@ -170,6 +170,28 @@ def _run_params_for(family, mask_layer, windows):
     return {}
 
 
+def _jnr_training_rates(project, model, dataset_name):
+    """Training-period rate table for a JNR run on *dataset_name*, or None.
+
+    None on the training dataset itself: its own observed rates ARE the model's.
+    """
+    training_name = model.dataset_name
+    if not training_name or training_name == dataset_name:
+        return None
+    training = project.get_dataset(training_name)
+    if training is None or getattr(training, "target", None) is None:
+        raise ValueError(
+            f"JNR model needs the rates of its training dataset "
+            f"'{training_name}', which is gone or has no target."
+        )
+    ti = interval_from_target(training.target.name)
+    if ti is None:
+        raise ValueError(
+            f"Cannot derive time_interval from target '{training.target.name}'."
+        )
+    return model.training_rates(training, ti)
+
+
 def run_inference(
     project, model_key, dataset_name, name=None, mask_layer=None, windows=None
 ):
@@ -237,7 +259,12 @@ def run_inference(
         out_dir = Path(project.folders.rmj_bm) / (name or dataset_name)
         out_dir.mkdir(parents=True, exist_ok=True)
         out = out_dir / f"prob_bm_{dataset_name}.tif"
-        model.apply(out, dataset, time_interval=ti, deforate_model=None)
+        model.apply(
+            out,
+            dataset,
+            time_interval=ti,
+            deforate_model=_jnr_training_rates(project, model, dataset_name),
+        )
         return
 
     if family == "mw":
