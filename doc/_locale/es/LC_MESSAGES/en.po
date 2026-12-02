@@ -43,8 +43,8 @@ msgstr "La aplicación es la sucesora del `complemento deforisk de QGIS <https:/
 msgid "Workflow at a glance"
 msgstr "El flujo de trabajo de un vistazo"
 
-msgid "Nine numbered steps unlock in turn as each step they depend on gets an output: harmonization unlocks derived layers, dataset and sampling together, then dataset leads to train, inference and evaluation"
-msgstr "Nueve pasos numerados se desbloquean uno tras otro a medida que cada paso del que dependen obtiene una salida: la armonización desbloquea a la vez las capas derivadas, el conjunto de datos y el muestreo, y luego el conjunto de datos lleva a entrenar, inferencia y evaluación"
+msgid "Nine steps unlock in turn as each one passes its output to the next; Sampling feeds Train only for the statistical models; Inference also unlocks the allocation tool; an arc returns to the Variables step"
+msgstr "Nueve pasos se desbloquean uno tras otro a medida que cada uno pasa su salida al siguiente; el muestreo alimenta el entrenamiento solo para los modelos estadísticos; la inferencia también desbloquea la herramienta de asignación; un arco vuelve al paso de variables"
 
 msgid "The **Workflow** panel holds nine steps, used from top to bottom. A step stays locked until the step before it has produced what it needs. The other parts of the app open from the left rail (see `The app window <risk-window_>`_)."
 msgstr "El panel **Flujo de trabajo** contiene nueve pasos, que se usan de arriba abajo. Un paso permanece bloqueado hasta que el paso anterior haya producido lo que necesita. Las demás partes de la aplicación se abren desde la barra lateral izquierda (consulta `La ventana de la aplicación <risk-window_>`_)."
@@ -1105,8 +1105,8 @@ msgstr "Tres propiedades de una variable importan en los pasos siguientes:"
 msgid "Its *data type*: raster or vector. A vector variable is rasterized during harmonization."
 msgstr "Su *tipo de datos*: ráster o vector. Una variable vectorial se rasteriza durante la armonización."
 
-msgid "Its *raster type*: ``continuous`` for measured values (such as elevation) or ``categorical`` for classes and 0/1 masks. It decides how the layer is resampled, drawn and used by the models."
-msgstr "Su *tipo de ráster*: ``continuous`` para valores medidos (como la elevación) o ``categorical`` para clases y máscaras 0/1. Determina cómo se remuestrea y se dibuja la capa, y cómo la usan los modelos."
+msgid "Its *raster type*: **Continuous** for measured values (such as elevation) or **Categorical** for classes and 0/1 masks. It decides how the layer is resampled, drawn and used by the models."
+msgstr "Su *tipo de ráster*: **Continuo** para valores medidos (como la elevación) o **Categórico** para clases y máscaras 0/1. Determina cómo se remuestrea y se dibuja la capa, y cómo la usan los modelos."
 
 msgid "Its *year*. A *static* variable has no year (elevation, rivers). A *temporal* variable describes one year and is added once per year you need (forest cover in 2001, 2010 and 2020 makes three variables)."
 msgstr "Su *año*. Una variable *estática* no tiene año (elevación, ríos). Una variable *temporal* describe un año y se añade una vez por cada año que necesites (la cobertura forestal de 2001, 2010 y 2020 da tres variables)."
@@ -1282,8 +1282,8 @@ msgstr "En la mayoría de las capas de cambio, encima de los dos años: **En un 
 msgid "**Raster type**"
 msgstr "**Tipo de ráster**"
 
-msgid "Read-only: ``continuous`` or ``categorical``. For some layers it follows a parameter (for example the **Measure** of the active fires)."
-msgstr "Solo lectura: ``continuous`` o ``categorical``. En algunas capas depende de un parámetro (por ejemplo la **Medida** de los focos de fuego activo)."
+msgid "Read-only: **Continuous** or **Categorical**. For some layers it follows a parameter (for example the **Measure** of the active fires)."
+msgstr "Solo lectura: **Continuo** o **Categórico**. En algunas capas depende de un parámetro (por ejemplo la **Medida** de los focos de fuego activo)."
 
 msgid "**Advanced parameters**"
 msgstr "**Parámetros avanzados**"
@@ -1723,8 +1723,8 @@ msgstr "**Año (opcional)**"
 msgid "The year of a temporal layer, so that the same name can be added once per year. Leave empty for a static layer."
 msgstr "El año de una capa temporal, para que el mismo nombre se pueda añadir una vez por año. Déjalo vacío en una capa estática."
 
-msgid "``continuous`` for measured values or ``categorical`` for classes and 0/1 masks. Default: ``categorical``."
-msgstr "``continuous`` para valores medidos o ``categorical`` para clases y máscaras 0/1. Valor predeterminado: ``categorical``."
+msgid "**Continuous** for measured values or **Categorical** for classes and 0/1 masks. Default: **Categorical**."
+msgstr "**Continuo** para valores medidos o **Categórico** para clases y máscaras 0/1. Valor predeterminado: **Categórico**."
 
 msgid "**Rasterization method**"
 msgstr "**Método de rasterización**"
@@ -2110,14 +2110,14 @@ msgstr "El valor ingresado en **Añadir un valor** no es un número entero, o ya
 msgid "\"This layer has non-integer values: set its raster type to continuous.\""
 msgstr "\"Esta capa tiene valores no enteros: cambia su tipo de ráster a continuo.\""
 
-msgid "**Find the classes in the layer** found decimal values. Set **Raster type** to ``continuous``."
-msgstr "**Buscar las clases en la capa** encontró valores decimales. Pon **Tipo de ráster** en ``continuous``."
+msgid "**Find the classes in the layer** found decimal values. Set **Raster type** to **Continuous**."
+msgstr "**Buscar las clases en la capa** encontró valores decimales. Pon **Tipo de ráster** en **Continuo**."
 
 msgid "\"More than 50 values: this layer looks continuous.\""
 msgstr "\"Más de 50 valores: esta capa parece continua.\""
 
-msgid "**Find the classes in the layer** found more values than a categorical layer can list. Set **Raster type** to ``continuous``, or list by hand the values to draw."
-msgstr "**Buscar las clases en la capa** encontró más valores de los que una capa categórica puede listar. Pon **Tipo de ráster** en ``continuous``, o lista a mano los valores que se van a dibujar."
+msgid "**Find the classes in the layer** found more values than a categorical layer can list. Set **Raster type** to **Continuous**, or list by hand the values to draw."
+msgstr "**Buscar las clases en la capa** encontró más valores de los que una capa categórica puede listar. Pon **Tipo de ráster** en **Continuo**, o lista a mano los valores que se van a dibujar."
 
 msgid "\"More than 50 features: the layer is drawn with automatic colours.\""
 msgstr "\"Más de 50 entidades: la capa se dibuja con colores automáticos.\""
@@ -2359,8 +2359,8 @@ msgstr "La aplicación está leyendo los archivos para decidir. Esto solo ocurre
 msgid "How variables are harmonized"
 msgstr "Cómo se armonizan las variables"
 
-msgid "Three inputs, a coarse rotated raster, a fine categorical raster and vector lines, move onto one reference grid, take their values cell by cell inside the area of interest and end as an aligned stack"
-msgstr "Tres entradas, un ráster grueso y girado, un ráster categórico fino y líneas vectoriales, pasan a una misma cuadrícula de referencia, toman sus valores celda por celda dentro del área de interés y terminan como una pila alineada"
+msgid "One reference grid falls on a categorical raster, a continuous raster and vector lines; the categorical cells copy the nearest class, the continuous cells blend, and the cells the lines cross take one value; the three results stack, aligned cell for cell"
+msgstr "Una cuadrícula de referencia cae sobre un ráster categórico, un ráster continuo y líneas vectoriales; las celdas categóricas copian la clase más cercana, las continuas mezclan los valores y las celdas que cruzan las líneas toman un solo valor; los tres resultados se apilan, alineados celda por celda"
 
 msgid "Treatment"
 msgstr "Tratamiento"
@@ -2452,8 +2452,8 @@ msgstr "El SRC y el tamaño de píxel de la capa armonizada."
 msgid "**Resampling method**"
 msgstr "**Método de remuestreo**"
 
-msgid "The method the layer was resampled with. Before the layer is harmonized, the method that will be used, for example \"nearest (default for categorical)\". Empty (\"—\") for a vector, which is rasterized, not resampled."
-msgstr "El método con el que se remuestreó la capa. Antes de armonizar la capa, el método que se usará, por ejemplo \"nearest (por defecto para categorical)\". Vacío (\"—\") para un vector, que se rasteriza, no se remuestrea."
+msgid "The method the layer was resampled with. Before the layer is harmonized, the method that will be used, for example \"Nearest neighbour (default for categorical)\". Empty (\"—\") for a vector, which is rasterized, not resampled."
+msgstr "El método con el que se remuestreó la capa. Antes de armonizar la capa, el método que se usará, por ejemplo \"Vecino más cercano (por defecto para categórico)\". Vacío (\"—\") para un vector, que se rasteriza, no se remuestrea."
 
 msgid "**Matches the current reference grid**"
 msgstr "**Coincide con la cuadrícula de referencia actual**"
@@ -2464,8 +2464,8 @@ msgstr "**Sí** cuando la capa está sobre la cuadrícula actual, **No** cuando 
 msgid "**Processing steps**"
 msgstr "**Pasos de procesamiento**"
 
-msgid "\"reprojected_matched\" for a raster, \"rasterized\" for a vector."
-msgstr "\"reprojected_matched\" para un ráster, \"rasterized\" para un vector."
+msgid "\"Reprojection onto the reference grid\" for a raster, \"Rasterization\" for a vector."
+msgstr "\"Reproyección a la cuadrícula de referencia\" para un ráster, \"Rasterización\" para un vector."
 
 msgid "**File path**"
 msgstr "**Ruta del archivo**"
@@ -2671,6 +2671,9 @@ msgstr "**Distancia — distancia a la máscara**"
 msgid "For each pixel outside a mask, the distance to the nearest pixel of the mask. On roads, rivers or towns, this is the distance to the nearest road, river or town."
 msgstr "Para cada píxel fuera de una máscara, la distancia al píxel más cercano de la máscara. Con caminos, ríos o poblados, es la distancia al camino, río o poblado más cercano."
 
+msgid "A rectangle of forest in 2001 loses a corner and gains a strip by 2010; the loss layer has data inside the 2001 forest and marks the lost corner, the gain layer has data outside it and marks the regrown strip; the edge transform measures inward from the forest edge, the distance transform outward from roads and towns"
+msgstr "Un rectángulo de bosque en 2001 pierde una esquina y gana una franja en 2010; la capa de pérdida tiene datos dentro del bosque de 2001 y marca la esquina perdida, la capa de ganancia tiene datos fuera de él y marca la franja que volvió a crecer; la transformación de borde mide hacia dentro desde el borde del bosque, la de distancia hacia fuera desde los caminos y los poblados"
+
 msgid "All four expect *presence masks*: layers where 1 means present and 0 means absent. The app does not check the values of the inputs: choosing suitable layers is up to you."
 msgstr "Las cuatro esperan *máscaras de presencia*: capas donde 1 significa presente y 0 significa ausente. La aplicación no comprueba los valores de las entradas: elegir capas adecuadas depende de ti."
 
@@ -2863,8 +2866,8 @@ msgstr "**Años**"
 msgid "The two years of a loss or a gain, or the year of an edge or distance layer."
 msgstr "Los dos años de una pérdida o una ganancia, o el año de una capa de borde o de distancia."
 
-msgid "The steps the file went through, for example \"reprojected_matched, edge\". Empty (\"—\") for a loss or a gain."
-msgstr "Los pasos por los que pasó el archivo, por ejemplo \"reprojected_matched, edge\". Vacío (\"—\") para una pérdida o una ganancia."
+msgid "The steps the file went through, for example \"Reprojection onto the reference grid, Edge — distance to mask edge\". Empty (\"—\") for a loss or a gain."
+msgstr "Los pasos por los que pasó el archivo, por ejemplo \"Reproyección a la cuadrícula de referencia, Borde — distancia al borde de la máscara\". Vacío (\"—\") para una pérdida o una ganancia."
 
 msgid "The layer's file on disk."
 msgstr "El archivo de la capa en el disco."
@@ -2980,6 +2983,9 @@ msgstr "Cada capa temporal de un conjunto de datos tiene su propio año: el obje
 msgid "To train on one period and check the result on another, create one dataset per period, as the step's help suggests: for example, one dataset whose target is the forest loss of the first period, with the features as they were at the start of that period, and a second dataset built the same way for the second period. Then train a model on the first dataset, and predict and evaluate on the second (see `Inference <risk-inference_>`_ and `Evaluation <risk-evaluation_>`_)."
 msgstr "Para entrenar en un periodo y comprobar el resultado en otro, crea un conjunto de datos por periodo, como sugiere la ayuda del paso: por ejemplo, un conjunto de datos cuyo objetivo es la pérdida forestal del primer periodo, con las características tal como eran al inicio de ese periodo, y un segundo conjunto de datos construido del mismo modo para el segundo periodo. Luego entrena un modelo con el primer conjunto de datos, y predice y evalúa con el segundo (consulta `Inferencia <risk-inference_>`_ y `Evaluación <risk-evaluation_>`_)."
 
+msgid "A shelf of project layers by year; a first dataset names the 2001–2010 forest loss as its target and the 2001 forest, the 2001 forest edge, altitude and road distance as features; a second dataset names the 2010–2020 loss and the 2010 layers; a model trained on the first and applied to the second gives the risk map at 2010"
+msgstr "Un estante con las capas del proyecto por año; un primer conjunto de datos nombra la pérdida de bosque de 2001–2010 como objetivo y el bosque de 2001, el borde del bosque de 2001, la altitud y la distancia a caminos como características; un segundo conjunto nombra la pérdida de 2010–2020 y las capas de 2010; un modelo entrenado con el primero y aplicado al segundo da el mapa de riesgo de 2010"
+
 msgid "Name each dataset after its period, for example ``calibration`` and ``validation``. The dataset's name is what the **Train** and **Inference** steps list."
 msgstr "Nombra cada conjunto de datos según su periodo, por ejemplo ``calibration`` y ``validation``. El nombre del conjunto de datos es lo que muestran los pasos **Entrenar** e **Inferencia**."
 
@@ -3010,8 +3016,8 @@ msgstr "De izquierda a derecha: **Detalles**, **Editar**, **Duplicar** y **Elimi
 msgid "Create a dataset"
 msgstr "Crear un conjunto de datos"
 
-msgid "The New dataset dialog with a target, six features and a name"
-msgstr "El cuadro de diálogo Nuevo dataset con un objetivo, seis características y un nombre"
+msgid "The New dataset dialog with a target, nine features and a name"
+msgstr "El cuadro de diálogo Nuevo dataset con un objetivo, nueve características y un nombre"
 
 msgid "Select **New dataset**. The **New dataset** dialog opens."
 msgstr "Selecciona **Nuevo dataset**. Se abre el cuadro de diálogo **Nuevo dataset**."
@@ -3405,6 +3411,9 @@ msgstr "``deforisk``"
 
 msgid "\"Draws the requested number from EACH class (forestatrisk-style).\" The total is the number of samples multiplied by the number of classes: with 10000 samples and a loss layer of two classes (0 and 1), the sample holds 20000 points. This is the sampling of the deforisk plugin and of the forestatrisk package (see `Method and background <risk-background_>`_)."
 msgstr "\"Sortea la cantidad solicitada de CADA clase (estilo forestatrisk).\" El total es el número de muestras multiplicado por el número de clases: con 10000 muestras y una capa de pérdida de dos clases (0 y 1), la muestra contiene 20000 puntos. Es el muestreo del complemento deforisk y del paquete forestatrisk (consulta `Método y antecedentes <risk-background_>`_)."
+
+msgid "On the same loss layer, a random sample puts few points on deforested pixels, a stratified sample with the deforisk allocation puts as many on deforested as on stable forest, and a systematic grid keeps only the points that fall on valid pixels"
+msgstr "Sobre la misma capa de pérdida, una muestra aleatoria pone pocos puntos en píxeles deforestados, una muestra estratificada con la asignación deforisk pone tantos en píxeles deforestados como en bosque estable, y una cuadrícula sistemática conserva solo los puntos que caen en píxeles válidos"
 
 msgid "In every allocation, a class with fewer valid pixels than its share gives all its pixels, and the missing points are not moved to the other classes: the total can be lower than the number asked for."
 msgstr "En todas las asignaciones, una clase con menos píxeles válidos que su cuota entrega todos sus píxeles, y los puntos que faltan no se trasladan a las demás clases: el total puede ser menor que el número solicitado."
@@ -4617,6 +4626,9 @@ msgstr "El nombre de la predicción en las listas y en sus archivos."
 
 msgid "Suggested as the model, the dataset and (for a masked model) the mask, joined by two underscores; a run without mask ends in ``nomask``. Letters, digits, ``-`` and ``_`` are kept; any other character becomes ``_``. The line under the field shows the name the prediction is saved under."
 msgstr "Se sugiere a partir del modelo, el conjunto de datos y (para un modelo con máscara) la máscara, unidos por dos guiones bajos; una ejecución sin máscara termina en ``nomask``. Se conservan las letras, los dígitos, ``-`` y ``_``; cualquier otro carácter se convierte en ``_``. La línea bajo el campo muestra el nombre con el que se guarda la predicción."
+
+msgid "A model applied without a mask gives a risk to every pixel where its features have data, cleared land and town included; with the forest at the start of the period as mask, only forest pixels get a risk and the others get none"
+msgstr "Un modelo aplicado sin máscara da un riesgo a cada píxel donde sus características tienen datos, incluidos los terrenos ya deforestados y el poblado; con el bosque al inicio del período como máscara, solo los píxeles de bosque reciben un riesgo y los demás ninguno"
 
 msgid "For a moving-window model, the prediction is saved once per window, with ``_w`` and the window size added to the name (for example ``mw_v1__validation_w5`` and ``mw_v1__validation_w11``); the line under the name lists them all."
 msgstr "Para un modelo de ventana móvil, la predicción se guarda una vez por ventana, con ``_w`` y el tamaño de la ventana añadidos al nombre (por ejemplo ``mw_v1__validation_w5`` y ``mw_v1__validation_w11``); la línea bajo el nombre las enumera todas."
@@ -6076,8 +6088,8 @@ msgstr "Los mapas de riesgo se usan en la Reducción de Emisiones por Deforestac
 msgid "A map is built by relating past deforestation to what may explain it: the distance to the forest edge, to roads, to rivers and to towns, the altitude, the slope, protected areas and so on. Every model of the app learns this relation over a past period and applies it to the forest of a later date. The same approach maps the risk of other events (see `Events other than deforestation <risk-background-events_>`_)."
 msgstr "Un mapa se construye relacionando la deforestación pasada con lo que puede explicarla: la distancia al borde del bosque, a los caminos, a los ríos y a los poblados, la altitud, la pendiente, las áreas protegidas, etcétera. Cada modelo de la aplicación aprende esta relación sobre un período pasado y la aplica al bosque de una fecha posterior. El mismo enfoque mapea el riesgo de otros eventos (consulta `Eventos distintos de la deforestación <risk-background-events_>`_)."
 
-msgid "Forest pixels turn into event pixels between the first two years and train a model; its risk map at the second year is compared with the events of the following period; a map at the third year looks forward"
-msgstr "Píxeles de bosque se convierten en píxeles de evento entre los dos primeros años y entrenan un modelo; su mapa de riesgo en el segundo año se compara con los eventos del período siguiente; un mapa en el tercer año mira hacia el futuro"
+msgid "Three forests at 2001, 2010 and 2020. The losses of 2001–2010 train a model whose risk map at 2010 is checked against the losses of 2010–2020. The losses of both periods then train a model whose risk map at 2020 is used for the allocation"
+msgstr "Tres bosques en 2001, 2010 y 2020. Las pérdidas de 2001–2010 entrenan un modelo cuyo mapa de riesgo de 2010 se contrasta con las pérdidas de 2010–2020. Luego las pérdidas de ambos períodos entrenan un modelo cuyo mapa de riesgo de 2020 sirve para la asignación"
 
 msgid "The method works with three years, t1, t2 and t3, and four periods:"
 msgstr "El método trabaja con tres años, t1, t2 y t3, y cuatro períodos:"
@@ -6148,8 +6160,8 @@ msgstr "Entrena de nuevo con el período histórico, predice en t3 y usa ese map
 msgid "The length of a period is read from the two years in the name of its loss layer. Keep both years in the name of a target."
 msgstr "La duración de un período se lee de los dos años del nombre de su capa de pérdida. Conserva ambos años en el nombre de un objetivo."
 
-msgid "On the same forest, the benchmark colours distance-to-edge classes by their observed event rate, while the moving window slides over the map and colours each cell by the local share of events"
-msgstr "Sobre el mismo bosque, el modelo de referencia colorea las clases de distancia al borde según su tasa de eventos observada, mientras la ventana móvil se desliza sobre el mapa y colorea cada celda según la proporción local de eventos"
+msgid "Left, the benchmark splits the forest into stripes by distance to the edge, each twice as wide as the last, up to a threshold, and colours each stripe by its event rate. Right, a window slides over the forest and colours each pixel by the share of events around it; a larger window gives a smoother map"
+msgstr "A la izquierda, el modelo de referencia divide el bosque en franjas según la distancia al borde, cada una el doble de ancha que la anterior, hasta un umbral, y colorea cada franja según su tasa de eventos. A la derecha, una ventana se desliza sobre el bosque y colorea cada píxel según la proporción de eventos a su alrededor; una ventana más grande da un mapa más suave"
 
 msgid "The app has five models, in two groups (see `The models <risk-models_>`_ for their options)."
 msgstr "La aplicación tiene cinco modelos, en dos grupos (consulta `Los modelos <risk-models_>`_ para ver sus opciones)."
@@ -6175,6 +6187,9 @@ msgstr "**Bosque aleatorio** es un conjunto de árboles de decisión, que maneja
 msgid "**iCAR (Bayesian Spatial)** is a logistic regression with one more term, a spatial effect estimated on square cells, which accounts for what the features do not explain in each part of the area. It is fitted with forestatrisk and is the slowest of the three."
 msgstr "**iCAR (Espacial bayesiano)** es una regresión logística con un término más, un efecto espacial estimado sobre celdas cuadradas, que da cuenta de lo que las características no explican en cada parte del área. Se ajusta con forestatrisk y es el más lento de los tres."
 
+msgid "Sample points read their distance to the forest edge and fall onto a plot as event or no event; a curve fitted to them colours every forest pixel by its distance; Random Forest fits steps instead of a curve; iCAR adds a spatial effect per square cell, raising the risk where there are more events than distance explains"
+msgstr "Los puntos de muestra leen su distancia al borde del bosque y caen en un gráfico como evento o no evento; una curva ajustada a ellos colorea cada píxel de bosque según su distancia; Random Forest ajusta escalones en lugar de una curva; iCAR añade un efecto espacial por celda cuadrada, que sube el riesgo donde hay más eventos de los que explica la distancia"
+
 msgid "Risk classes"
 msgstr "Clases de riesgo"
 
@@ -6195,6 +6210,9 @@ msgstr "un mapa de riesgo importado se lleva a la misma escala cuando se importa
 
 msgid "A class says nothing by itself. It gets a meaning from the *deforestation-rate table* of the map, which gives for each class the number of forest pixels and a deforestation rate (see `The deforestation-rate table <risk-allocation-table_>`_)."
 msgstr "Una clase no dice nada por sí sola. Adquiere un significado con la *tabla de tasas de deforestación* del mapa, que da para cada clase el número de píxeles de bosque y una tasa de deforestación (consulta `La tabla de tasas de deforestación <risk-allocation-table_>`_)."
+
+msgid "For each class of a risk map, the forest pixels and the deforested pixels of the period are counted into one row of the rate table, and their ratio gives the class its deforestation rate; the rates then colour the map, from low to high"
+msgstr "Para cada clase de un mapa de riesgo, los píxeles de bosque y los píxeles deforestados del período se cuentan en una fila de la tabla de tasas, y su cociente da a la clase su tasa de deforestación; luego las tasas colorean el mapa, de la más baja a la más alta"
 
 msgid "Validation on a coarse grid"
 msgstr "Validación sobre una cuadrícula gruesa"

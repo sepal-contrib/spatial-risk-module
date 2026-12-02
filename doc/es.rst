@@ -24,7 +24,7 @@ El flujo de trabajo de un vistazo
 ---------------------------------
 
 .. figure:: https://raw.githubusercontent.com/sepal-contrib/spatial-risk-module/release/doc/anim/workflow.gif
-    :alt: Nueve pasos numerados se desbloquean uno tras otro a medida que cada paso del que dependen obtiene una salida: la armonización desbloquea a la vez las capas derivadas, el conjunto de datos y el muestreo, y luego el conjunto de datos lleva a entrenar, inferencia y evaluación
+    :alt: Nueve pasos se desbloquean uno tras otro a medida que cada uno pasa su salida al siguiente; el muestreo alimenta el entrenamiento solo para los modelos estadísticos; la inferencia también desbloquea la herramienta de asignación; un arco vuelve al paso de variables
 
 El panel **Flujo de trabajo** contiene nueve pasos, que se usan de arriba abajo. Un paso permanece bloqueado hasta que el paso anterior haya producido lo que necesita. Las demás partes de la aplicación se abren desde la barra lateral izquierda (consulta `La ventana de la aplicación <risk-window_>`_).
 
@@ -1461,7 +1461,7 @@ Cómo se armonizan las variables
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 .. figure:: https://raw.githubusercontent.com/sepal-contrib/spatial-risk-module/release/doc/anim/harmonization.gif
-    :alt: Tres entradas, un ráster grueso y girado, un ráster categórico fino y líneas vectoriales, pasan a una misma cuadrícula de referencia, toman sus valores celda por celda dentro del área de interés y terminan como una pila alineada
+    :alt: Una cuadrícula de referencia cae sobre un ráster categórico, un ráster continuo y líneas vectoriales; las celdas categóricas copian la clase más cercana, las continuas mezclan los valores y las celdas que cruzan las líneas toman un solo valor; los tres resultados se apilan, alineados celda por celda
 
 .. list-table::
     :header-rows: 1
@@ -1659,6 +1659,9 @@ Las cuatro operaciones
     *   -   **Distancia — distancia a la máscara**
         -   Para cada píxel fuera de una máscara, la distancia al píxel más cercano de la máscara. Con caminos, ríos o poblados, es la distancia al camino, río o poblado más cercano.
         -   Una capa armonizada o derivada.
+
+.. figure:: https://raw.githubusercontent.com/sepal-contrib/spatial-risk-module/release/doc/anim/derived.gif
+    :alt: Un rectángulo de bosque en 2001 pierde una esquina y gana una franja en 2010; la capa de pérdida tiene datos dentro del bosque de 2001 y marca la esquina perdida, la capa de ganancia tiene datos fuera de él y marca la franja que volvió a crecer; la transformación de borde mide hacia dentro desde el borde del bosque, la de distancia hacia fuera desde los caminos y los poblados
 
 Las cuatro esperan *máscaras de presencia*: capas donde 1 significa presente y 0 significa ausente. La aplicación no comprueba los valores de las entradas: elegir capas adecuadas depende de ti.
 
@@ -1895,6 +1898,9 @@ La aplicación no tiene un ajuste aparte para un periodo de calibración o de va
 -   Cada capa temporal de un conjunto de datos tiene su propio año: el objetivo y las características no tienen por qué compartirlo.
 
 Para entrenar en un periodo y comprobar el resultado en otro, crea un conjunto de datos por periodo, como sugiere la ayuda del paso: por ejemplo, un conjunto de datos cuyo objetivo es la pérdida forestal del primer periodo, con las características tal como eran al inicio de ese periodo, y un segundo conjunto de datos construido del mismo modo para el segundo periodo. Luego entrena un modelo con el primer conjunto de datos, y predice y evalúa con el segundo (consulta `Inferencia <risk-inference_>`_ y `Evaluación <risk-evaluation_>`_).
+
+.. figure:: https://raw.githubusercontent.com/sepal-contrib/spatial-risk-module/release/doc/anim/dataset.gif
+    :alt: Un estante con las capas del proyecto por año; un primer conjunto de datos nombra la pérdida de bosque de 2001–2010 como objetivo y el bosque de 2001, el borde del bosque de 2001, la altitud y la distancia a caminos como características; un segundo conjunto nombra la pérdida de 2010–2020 y las capas de 2010; un modelo entrenado con el primero y aplicado al segundo da el mapa de riesgo de 2010
 
 .. tip::
 
@@ -2185,6 +2191,9 @@ Las tres asignaciones de una muestra estratificada:
         -   "Total repartido proporcionalmente a la cantidad de píxeles de cada clase." Una clase que cubre el 90 % de los píxeles válidos recibe el 90 % de los puntos.
     *   -   ``deforisk``
         -   "Sortea la cantidad solicitada de CADA clase (estilo forestatrisk)." El total es el número de muestras multiplicado por el número de clases: con 10000 muestras y una capa de pérdida de dos clases (0 y 1), la muestra contiene 20000 puntos. Es el muestreo del complemento deforisk y del paquete forestatrisk (consulta `Método y antecedentes <risk-background_>`_).
+
+.. figure:: https://raw.githubusercontent.com/sepal-contrib/spatial-risk-module/release/doc/anim/sampling.gif
+    :alt: Sobre la misma capa de pérdida, una muestra aleatoria pone pocos puntos en píxeles deforestados, una muestra estratificada con la asignación deforisk pone tantos en píxeles deforestados como en bosque estable, y una cuadrícula sistemática conserva solo los puntos que caen en píxeles válidos
 
 En todas las asignaciones, una clase con menos píxeles válidos que su cuota entrega todos sus píxeles, y los puntos que faltan no se trasladan a las demás clases: el total puede ser menor que el número solicitado.
 
@@ -3059,6 +3068,9 @@ El diálogo se cierra y la nueva fila aparece en la lista como "en ejecución". 
     *   -   **Nombre de predicción**
         -   El nombre de la predicción en las listas y en sus archivos.
         -   Se sugiere a partir del modelo, el conjunto de datos y (para un modelo con máscara) la máscara, unidos por dos guiones bajos; una ejecución sin máscara termina en ``nomask``. Se conservan las letras, los dígitos, ``-`` y ``_``; cualquier otro carácter se convierte en ``_``. La línea bajo el campo muestra el nombre con el que se guarda la predicción.
+
+.. figure:: https://raw.githubusercontent.com/sepal-contrib/spatial-risk-module/release/doc/anim/mask.gif
+    :alt: Un modelo aplicado sin máscara da un riesgo a cada píxel donde sus características tienen datos, incluidos los terrenos ya deforestados y el poblado; con el bosque al inicio del período como máscara, solo los píxeles de bosque reciben un riesgo y los demás ninguno
 
 Para un modelo de ventana móvil, la predicción se guarda una vez por ventana, con ``_w`` y el tamaño de la ventana añadidos al nombre (por ejemplo ``mw_v1__validation_w5`` y ``mw_v1__validation_w11``); la línea bajo el nombre las enumera todas.
 
@@ -4048,7 +4060,7 @@ Períodos y años
 ^^^^^^^^^^^^^^^
 
 .. figure:: https://raw.githubusercontent.com/sepal-contrib/spatial-risk-module/release/doc/anim/periods.gif
-    :alt: Píxeles de bosque se convierten en píxeles de evento entre los dos primeros años y entrenan un modelo; su mapa de riesgo en el segundo año se compara con los eventos del período siguiente; un mapa en el tercer año mira hacia el futuro
+    :alt: Tres bosques en 2001, 2010 y 2020. Las pérdidas de 2001–2010 entrenan un modelo cuyo mapa de riesgo de 2010 se contrasta con las pérdidas de 2010–2020. Luego las pérdidas de ambos períodos entrenan un modelo cuyo mapa de riesgo de 2020 sirve para la asignación
 
 El método trabaja con tres años, t1, t2 y t3, y cuatro períodos:
 
@@ -4088,7 +4100,7 @@ Los modelos
 ^^^^^^^^^^^
 
 .. figure:: https://raw.githubusercontent.com/sepal-contrib/spatial-risk-module/release/doc/anim/models.gif
-    :alt: Sobre el mismo bosque, el modelo de referencia colorea las clases de distancia al borde según su tasa de eventos observada, mientras la ventana móvil se desliza sobre el mapa y colorea cada celda según la proporción local de eventos
+    :alt: A la izquierda, el modelo de referencia divide el bosque en franjas según la distancia al borde, cada una el doble de ancha que la anterior, hasta un umbral, y colorea cada franja según su tasa de eventos. A la derecha, una ventana se desliza sobre el bosque y colorea cada píxel según la proporción de eventos a su alrededor; una ventana más grande da un mapa más suave
 
 La aplicación tiene cinco modelos, en dos grupos (consulta `Los modelos <risk-models_>`_ para ver sus opciones).
 
@@ -4103,6 +4115,9 @@ El segundo grupo son los modelos estadísticos, que siguen el enfoque del paquet
 -   **Bosque aleatorio** es un conjunto de árboles de decisión, que maneja efectos no lineales e interacciones entre características; y
 -   **iCAR (Espacial bayesiano)** es una regresión logística con un término más, un efecto espacial estimado sobre celdas cuadradas, que da cuenta de lo que las características no explican en cada parte del área. Se ajusta con forestatrisk y es el más lento de los tres.
 
+.. figure:: https://raw.githubusercontent.com/sepal-contrib/spatial-risk-module/release/doc/anim/statistical.gif
+    :alt: Los puntos de muestra leen su distancia al borde del bosque y caen en un gráfico como evento o no evento; una curva ajustada a ellos colorea cada píxel de bosque según su distancia; Random Forest ajusta escalones en lugar de una curva; iCAR añade un efecto espacial por celda cuadrada, que sube el riesgo donde hay más eventos de los que explica la distancia
+
 Clases de riesgo
 ^^^^^^^^^^^^^^^^
 
@@ -4114,6 +4129,9 @@ Sea cual sea el modelo, un mapa de riesgo es un ráster de números enteros de 1
 -   un mapa de riesgo importado se lleva a la misma escala cuando se importa.
 
 Una clase no dice nada por sí sola. Adquiere un significado con la *tabla de tasas de deforestación* del mapa, que da para cada clase el número de píxeles de bosque y una tasa de deforestación (consulta `La tabla de tasas de deforestación <risk-allocation-table_>`_).
+
+.. figure:: https://raw.githubusercontent.com/sepal-contrib/spatial-risk-module/release/doc/anim/classes.gif
+    :alt: Para cada clase de un mapa de riesgo, los píxeles de bosque y los píxeles deforestados del período se cuentan en una fila de la tabla de tasas, y su cociente da a la clase su tasa de deforestación; luego las tasas colorean el mapa, de la más baja a la más alta
 
 .. _risk-background-validation:
 

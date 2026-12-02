@@ -24,7 +24,7 @@ Visão geral do fluxo de trabalho
 --------------------------------
 
 .. figure:: https://raw.githubusercontent.com/sepal-contrib/spatial-risk-module/release/doc/anim/workflow.gif
-    :alt: Nove etapas numeradas são desbloqueadas uma a uma à medida que cada etapa de que dependem ganha uma saída: a harmonização desbloqueia ao mesmo tempo as camadas derivadas, o conjunto de dados e a amostragem, e depois o conjunto de dados leva ao treinamento, à inferência e à avaliação
+    :alt: Nove etapas se desbloqueiam uma após a outra à medida que cada uma passa a sua saída para a seguinte; a amostragem alimenta o treino apenas para os modelos estatísticos; a inferência também desbloqueia a ferramenta de alocação; um arco volta para a etapa de variáveis
 
 O painel **Fluxo de trabalho** contém nove etapas, usadas de cima para baixo. Uma etapa fica bloqueada até que a etapa anterior tenha produzido o que ela precisa. As outras partes do aplicativo são abertas pela barra lateral esquerda (consulte `A janela do aplicativo <risk-window_>`_).
 
@@ -1461,7 +1461,7 @@ Como as variáveis são harmonizadas
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 .. figure:: https://raw.githubusercontent.com/sepal-contrib/spatial-risk-module/release/doc/anim/harmonization.gif
-    :alt: Três entradas, um raster grosseiro e rotacionado, um raster categórico fino e linhas vetoriais, passam para uma única grade de referência, recebem os seus valores célula por célula dentro da área de interesse e terminam como uma pilha alinhada
+    :alt: Uma grade de referência cai sobre um raster categórico, um raster contínuo e linhas vetoriais; as células categóricas copiam a classe mais próxima, as contínuas misturam os valores e as células que as linhas cruzam recebem um único valor; os três resultados se empilham, alinhados célula por célula
 
 .. list-table::
     :header-rows: 1
@@ -1659,6 +1659,9 @@ As quatro operações
     *   -   **Distância — distância até a máscara**
         -   Para cada pixel fora de uma máscara, a distância até o pixel mais próximo da máscara. Em estradas, rios ou cidades, é a distância até a estrada, o rio ou a cidade mais próximos.
         -   Uma camada harmonizada ou derivada.
+
+.. figure:: https://raw.githubusercontent.com/sepal-contrib/spatial-risk-module/release/doc/anim/derived.gif
+    :alt: Um retângulo de floresta em 2001 perde um canto e ganha uma faixa em 2010; a camada de perda tem dados dentro da floresta de 2001 e marca o canto perdido, a camada de ganho tem dados fora dela e marca a faixa que voltou a crescer; a transformação de borda mede para dentro a partir da borda da floresta, a de distância para fora a partir das estradas e das cidades
 
 As quatro esperam *máscaras de presença*: camadas em que 1 significa presente e 0 significa ausente. O aplicativo não verifica os valores das entradas: cabe a você escolher camadas adequadas.
 
@@ -1895,6 +1898,9 @@ O aplicativo não tem uma configuração separada para um período de calibraç�
 -   Cada camada temporal de um conjunto de dados tem o seu próprio ano: o alvo e as variáveis preditoras não precisam compartilhar o mesmo.
 
 Para treinar em um período e conferir o resultado em outro, crie um conjunto de dados por período, como sugere a ajuda da etapa: por exemplo, um conjunto de dados cujo alvo é a perda florestal do primeiro período, com as variáveis preditoras como estavam no início desse período, e um segundo conjunto de dados construído da mesma forma para o segundo período. Depois, treine um modelo no primeiro conjunto de dados, e faça a predição e a avaliação no segundo (consulte `Inferência <risk-inference_>`_ e `Avaliação <risk-evaluation_>`_).
+
+.. figure:: https://raw.githubusercontent.com/sepal-contrib/spatial-risk-module/release/doc/anim/dataset.gif
+    :alt: Uma prateleira com as camadas do projeto por ano; um primeiro conjunto de dados indica a perda de floresta de 2001–2010 como alvo e a floresta de 2001, a borda da floresta de 2001, a altitude e a distância às estradas como variáveis preditoras; um segundo conjunto indica a perda de 2010–2020 e as camadas de 2010; um modelo treinado no primeiro e aplicado ao segundo dá o mapa de risco de 2010
 
 .. tip::
 
@@ -2185,6 +2191,9 @@ As três alocações de uma amostra estratificada:
         -   "Total dividido proporcionalmente ao número de pixels de cada classe." Uma classe que cobre 90 % dos pixels válidos recebe 90 % dos pontos.
     *   -   ``deforisk``
         -   "Sorteia a quantidade solicitada de CADA classe (no estilo forestatrisk)." O total é o número de amostras multiplicado pelo número de classes: com 10000 amostras e uma camada de perda de duas classes (0 e 1), a amostra tem 20000 pontos. É a amostragem do plugin deforisk e do pacote forestatrisk (consulte `Método e contexto <risk-background_>`_).
+
+.. figure:: https://raw.githubusercontent.com/sepal-contrib/spatial-risk-module/release/doc/anim/sampling.gif
+    :alt: Sobre a mesma camada de perda, uma amostra aleatória coloca poucos pontos em pixels desmatados, uma amostra estratificada com a alocação deforisk coloca tantos em pixels desmatados quanto em floresta estável, e uma grade sistemática mantém só os pontos que caem em pixels válidos
 
 Em todas as alocações, uma classe com menos pixels válidos do que a sua cota entrega todos os seus pixels, e os pontos que faltam não são transferidos para as outras classes: o total pode ser menor que o número pedido.
 
@@ -3059,6 +3068,9 @@ O diálogo se fecha e a nova linha aparece na lista como "em execução". Vária
     *   -   **Nome da predição**
         -   O nome da predição nas listas e nos seus arquivos.
         -   Sugerido como o modelo, o conjunto de dados e (para um modelo com máscara) a máscara, unidos por dois sublinhados; uma execução sem máscara termina em ``nomask``. Letras, dígitos, ``-`` e ``_`` são mantidos; qualquer outro caractere vira ``_``. A linha abaixo do campo mostra o nome com que a predição é salva.
+
+.. figure:: https://raw.githubusercontent.com/sepal-contrib/spatial-risk-module/release/doc/anim/mask.gif
+    :alt: Um modelo aplicado sem máscara dá um risco a cada pixel onde as suas variáveis preditoras têm dados, incluindo as terras já desmatadas e a cidade; com a floresta no início do período como máscara, só os pixels de floresta recebem um risco e os outros nenhum
 
 Para um modelo de janela móvel, a predição é salva uma vez por janela, com ``_w`` e o tamanho da janela acrescentados ao nome (por exemplo ``mw_v1__validation_w5`` e ``mw_v1__validation_w11``); a linha abaixo do nome lista todos eles.
 
@@ -4048,7 +4060,7 @@ Períodos e anos
 ^^^^^^^^^^^^^^^
 
 .. figure:: https://raw.githubusercontent.com/sepal-contrib/spatial-risk-module/release/doc/anim/periods.gif
-    :alt: Pixels de floresta se tornam pixels de evento entre os dois primeiros anos e treinam um modelo; o mapa de risco dele no segundo ano é comparado com os eventos do período seguinte; um mapa no terceiro ano olha para o futuro
+    :alt: Três florestas em 2001, 2010 e 2020. As perdas de 2001–2010 treinam um modelo cujo mapa de risco de 2010 é confrontado com as perdas de 2010–2020. Depois, as perdas dos dois períodos treinam um modelo cujo mapa de risco de 2020 serve para a alocação
 
 O método trabalha com três anos, t1, t2 e t3, e quatro períodos:
 
@@ -4088,7 +4100,7 @@ Os modelos
 ^^^^^^^^^^
 
 .. figure:: https://raw.githubusercontent.com/sepal-contrib/spatial-risk-module/release/doc/anim/models.gif
-    :alt: Sobre a mesma floresta, o modelo de referência colore as classes de distância até a borda pela taxa de eventos observada, enquanto a janela móvel desliza sobre o mapa e colore cada célula pela parcela local de eventos
+    :alt: À esquerda, o modelo de referência divide a floresta em faixas pela distância até a borda, cada uma com o dobro da largura da anterior, até um limiar, e colore cada faixa pela sua taxa de eventos. À direita, uma janela desliza sobre a floresta e colore cada pixel pela parcela de eventos ao seu redor; uma janela maior dá um mapa mais suave
 
 O aplicativo tem cinco modelos, em dois grupos (consulte `Os modelos <risk-models_>`_ para as suas opções).
 
@@ -4103,6 +4115,9 @@ O segundo grupo é o dos modelos estatísticos, que seguem a abordagem do pacote
 -   **Random Forest** é um conjunto de árvores de decisão, que lida com efeitos não lineares e com interações entre variáveis explicativas; e
 -   **iCAR (modelo espacial bayesiano)** é uma regressão logística com um termo a mais, um efeito espacial estimado em células quadradas, que dá conta do que as variáveis explicativas não explicam em cada parte da área. É ajustado com forestatrisk e é o mais lento dos três.
 
+.. figure:: https://raw.githubusercontent.com/sepal-contrib/spatial-risk-module/release/doc/anim/statistical.gif
+    :alt: Os pontos da amostra leem a sua distância até a borda da floresta e caem num gráfico como evento ou não evento; uma curva ajustada a eles colore cada pixel de floresta pela sua distância; o Random Forest ajusta degraus em vez de uma curva; o iCAR adiciona um efeito espacial por célula quadrada, que eleva o risco onde há mais eventos do que a distância explica
+
 Classes de risco
 ^^^^^^^^^^^^^^^^
 
@@ -4114,6 +4129,9 @@ Seja qual for o modelo, um mapa de risco é um raster de números inteiros de 1 
 -   um mapa de risco importado é levado para a mesma escala quando é importado.
 
 Uma classe não diz nada por si só. Ela ganha significado com a *tabela de taxas de desmatamento* do mapa, que dá para cada classe o número de pixels de floresta e uma taxa de desmatamento (consulte `A tabela de taxas de desmatamento <risk-allocation-table_>`_).
+
+.. figure:: https://raw.githubusercontent.com/sepal-contrib/spatial-risk-module/release/doc/anim/classes.gif
+    :alt: Para cada classe de um mapa de risco, os pixels de floresta e os pixels desmatados do período são contados numa linha da tabela de taxas, e a razão entre eles dá à classe a sua taxa de desmatamento; depois, as taxas colorem o mapa, da mais baixa à mais alta
 
 .. _risk-background-validation:
 

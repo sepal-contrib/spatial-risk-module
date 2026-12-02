@@ -24,7 +24,7 @@ Aperçu du flux de travail
 -------------------------
 
 .. figure:: https://raw.githubusercontent.com/sepal-contrib/spatial-risk-module/release/doc/anim/workflow.gif
-    :alt: Neuf étapes numérotées se déverrouillent tour à tour à mesure que chaque étape dont elles dépendent produit une sortie : l'harmonisation déverrouille ensemble les couches dérivées, le jeu de données et l'échantillonnage, puis le jeu de données mène à l'entraînement, à l'inférence et à l'évaluation
+    :alt: Neuf étapes se déverrouillent l'une après l'autre à mesure que chacune transmet sa sortie à la suivante ; l'échantillonnage n'alimente l'entraînement que pour les modèles statistiques ; l'inférence déverrouille aussi l'outil d'allocation ; un arc revient à l'étape des variables
 
 Le panneau **Flux de travail** contient neuf étapes, à parcourir de haut en bas. Une étape reste verrouillée tant que la précédente n'a pas produit ce dont elle a besoin. Les autres parties de l'application s'ouvrent depuis la barre latérale gauche (voir `La fenêtre de l'application <risk-window_>`_).
 
@@ -1461,7 +1461,7 @@ Comment les variables sont harmonisées
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 .. figure:: https://raw.githubusercontent.com/sepal-contrib/spatial-risk-module/release/doc/anim/harmonization.gif
-    :alt: Trois entrées, un raster grossier pivoté, un raster catégoriel fin et des lignes vectorielles, se placent sur une même grille de référence, prennent leurs valeurs cellule par cellule à l'intérieur de la zone d'intérêt et finissent en une pile alignée
+    :alt: Une grille de référence tombe sur un raster catégoriel, un raster continu et des lignes vectorielles ; les cellules catégorielles copient la classe la plus proche, les cellules continues mélangent les valeurs et les cellules que croisent les lignes prennent une seule valeur ; les trois résultats s'empilent, alignés cellule par cellule
 
 .. list-table::
     :header-rows: 1
@@ -1659,6 +1659,9 @@ Les quatre opérations
     *   -   **Distance — distance au masque**
         -   Pour chaque pixel à l'extérieur d'un masque, la distance au pixel du masque le plus proche. Sur des routes, des cours d'eau ou des villes, c'est la distance à la route, au cours d'eau ou à la ville la plus proche.
         -   Une couche harmonisée ou dérivée.
+
+.. figure:: https://raw.githubusercontent.com/sepal-contrib/spatial-risk-module/release/doc/anim/derived.gif
+    :alt: Un rectangle de forêt en 2001 perd un coin et gagne une bande en 2010 ; la couche de perte a des données à l'intérieur de la forêt de 2001 et marque le coin perdu, la couche de gain a des données à l'extérieur et marque la bande qui a repoussé ; la transformation de lisière mesure vers l'intérieur depuis la lisière, celle de distance vers l'extérieur depuis les routes et les villes
 
 Les quatre attendent des *masques de présence* : des couches où 1 signifie présent et 0 absent. L'application ne vérifie pas les valeurs des entrées : il vous revient de choisir des couches adaptées.
 
@@ -1895,6 +1898,9 @@ L'application n'a pas de réglage distinct pour une période de calibration ou d
 -   Chaque couche temporelle d'un jeu de données a sa propre année : la cible et les variables explicatives n'ont pas à partager la même.
 
 Pour entraîner sur une période et vérifier le résultat sur une autre, créez un jeu de données par période, comme le suggère l'aide de l'étape : par exemple, un jeu de données dont la cible est la perte de forêt de la première période, avec les variables explicatives telles qu'elles étaient au début de cette période, et un second jeu de données construit de la même façon pour la seconde période. Entraînez ensuite un modèle sur le premier jeu de données, puis prédisez et évaluez sur le second (voir `Inférence <risk-inference_>`_ et `Évaluation <risk-evaluation_>`_).
+
+.. figure:: https://raw.githubusercontent.com/sepal-contrib/spatial-risk-module/release/doc/anim/dataset.gif
+    :alt: Une étagère des couches du projet par année ; un premier jeu de données désigne la perte de forêt de 2001–2010 comme cible et la forêt de 2001, la lisière de 2001, l'altitude et la distance aux routes comme variables explicatives ; un second jeu désigne la perte de 2010–2020 et les couches de 2010 ; un modèle entraîné sur le premier et appliqué au second donne la carte de risque de 2010
 
 .. tip::
 
@@ -2185,6 +2191,9 @@ Les trois répartitions d'un échantillon stratifié :
         -   "Total réparti proportionnellement au nombre de pixels de chaque classe." Une classe qui couvre 90 % des pixels valides reçoit 90 % des points.
     *   -   ``deforisk``
         -   "Tire le nombre demandé dans CHAQUE classe (façon forestatrisk)." Le total est le nombre d'échantillons multiplié par le nombre de classes : avec 10000 échantillons et une couche de perte à deux classes (0 et 1), l'échantillon contient 20000 points. C'est l'échantillonnage du plugin deforisk et du paquet forestatrisk (voir `Méthode et contexte <risk-background_>`_).
+
+.. figure:: https://raw.githubusercontent.com/sepal-contrib/spatial-risk-module/release/doc/anim/sampling.gif
+    :alt: Sur la même couche de perte, un échantillon aléatoire place peu de points sur les pixels déboisés, un échantillon stratifié avec l'allocation deforisk en place autant sur les pixels déboisés que sur la forêt stable, et une grille systématique ne garde que les points qui tombent sur des pixels valides
 
 Dans chaque répartition, une classe qui a moins de pixels valides que sa part donne tous ses pixels, et les points manquants ne sont pas reportés sur les autres classes : le total peut être inférieur au nombre demandé.
 
@@ -3059,6 +3068,9 @@ La boîte de dialogue se ferme et la nouvelle ligne apparaît dans la liste avec
     *   -   **Nom de la prédiction**
         -   Le nom de la prédiction dans les listes et dans ses fichiers.
         -   Proposé à partir du modèle, du jeu de données et (pour un modèle avec masque) du masque, reliés par deux tirets bas ; une exécution sans masque se termine par ``nomask``. Les lettres, les chiffres, ``-`` et ``_`` sont conservés ; tout autre caractère devient ``_``. La ligne sous le champ indique le nom sous lequel la prédiction est enregistrée.
+
+.. figure:: https://raw.githubusercontent.com/sepal-contrib/spatial-risk-module/release/doc/anim/mask.gif
+    :alt: Un modèle appliqué sans masque donne un risque à chaque pixel où ses variables explicatives ont des données, y compris les terres déjà déboisées et la ville ; avec la forêt au début de la période comme masque, seuls les pixels de forêt reçoivent un risque et les autres aucun
 
 Pour un modèle de fenêtre glissante, la prédiction est enregistrée une fois par fenêtre, avec ``_w`` et la taille de la fenêtre ajoutés au nom (par exemple ``mw_v1__validation_w5`` et ``mw_v1__validation_w11``) ; la ligne sous le nom les énumère toutes.
 
@@ -4048,7 +4060,7 @@ Périodes et années
 ^^^^^^^^^^^^^^^^^^
 
 .. figure:: https://raw.githubusercontent.com/sepal-contrib/spatial-risk-module/release/doc/anim/periods.gif
-    :alt: Des pixels de forêt deviennent des pixels d'événement entre les deux premières années et entraînent un modèle ; sa carte de risque à la deuxième année est comparée aux événements de la période suivante ; une carte à la troisième année regarde vers l'avenir
+    :alt: Trois forêts en 2001, 2010 et 2020. Les pertes de 2001–2010 entraînent un modèle dont la carte de risque de 2010 est confrontée aux pertes de 2010–2020. Les pertes des deux périodes entraînent ensuite un modèle dont la carte de risque de 2020 sert à l'allocation
 
 La méthode repose sur trois années, t1, t2 et t3, et quatre périodes :
 
@@ -4088,7 +4100,7 @@ Les modèles
 ^^^^^^^^^^^
 
 .. figure:: https://raw.githubusercontent.com/sepal-contrib/spatial-risk-module/release/doc/anim/models.gif
-    :alt: Sur la même forêt, le modèle de référence colore les classes de distance à la lisière selon leur taux d'événements observé, tandis que la fenêtre glissante parcourt la carte et colore chaque cellule selon la part locale d'événements
+    :alt: À gauche, le modèle de référence découpe la forêt en bandes selon la distance à la lisière, chacune deux fois plus large que la précédente, jusqu'à un seuil, et colore chaque bande selon son taux d'événements. À droite, une fenêtre glisse sur la forêt et colore chaque pixel selon la part d'événements autour de lui ; une fenêtre plus grande donne une carte plus lisse
 
 L'application propose cinq modèles, en deux groupes (voir `Les modèles <risk-models_>`_ pour leurs options).
 
@@ -4103,6 +4115,9 @@ Le second groupe est celui des modèles statistiques, qui suivent l'approche du 
 -   **Forêt aléatoire** est un ensemble d'arbres de décision, qui gère les effets non linéaires et les interactions entre variables explicatives ; et
 -   **iCAR (modèle spatial bayésien)** est une régression logistique avec un terme de plus, un effet spatial estimé sur des cellules carrées, qui rend compte de ce que les variables explicatives n'expliquent pas dans chaque partie de la zone. Il est ajusté avec forestatrisk et c'est le plus lent des trois.
 
+.. figure:: https://raw.githubusercontent.com/sepal-contrib/spatial-risk-module/release/doc/anim/statistical.gif
+    :alt: Les points d'échantillon lisent leur distance à la lisière et tombent sur un graphique comme événement ou non-événement ; une courbe ajustée sur eux colore chaque pixel de forêt selon sa distance ; Random Forest ajuste des paliers au lieu d'une courbe ; iCAR ajoute un effet spatial par cellule carrée, qui relève le risque là où il y a plus d'événements que la distance n'en explique
+
 Classes de risque
 ^^^^^^^^^^^^^^^^^
 
@@ -4114,6 +4129,9 @@ Quel que soit le modèle, une carte de risque est un raster de nombres entiers d
 -   une carte de risque importée est ramenée sur la même échelle au moment de son import.
 
 Une classe ne dit rien par elle-même. Elle prend son sens grâce à la *table des taux de déforestation* de la carte, qui donne pour chaque classe le nombre de pixels de forêt et un taux de déforestation (voir `La table des taux de déforestation <risk-allocation-table_>`_).
+
+.. figure:: https://raw.githubusercontent.com/sepal-contrib/spatial-risk-module/release/doc/anim/classes.gif
+    :alt: Pour chaque classe d'une carte de risque, les pixels de forêt et les pixels déboisés de la période sont comptés dans une ligne de la table des taux, et leur rapport donne à la classe son taux de déforestation ; les taux colorent ensuite la carte, du plus bas au plus haut
 
 .. _risk-background-validation:
 

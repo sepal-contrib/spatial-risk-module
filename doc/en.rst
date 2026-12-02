@@ -24,7 +24,7 @@ Workflow at a glance
 --------------------
 
 .. figure:: https://raw.githubusercontent.com/sepal-contrib/spatial-risk-module/release/doc/anim/workflow.gif
-    :alt: Nine numbered steps unlock in turn as each step they depend on gets an output: harmonization unlocks derived layers, dataset and sampling together, then dataset leads to train, inference and evaluation
+    :alt: Nine steps unlock in turn as each one passes its output to the next; Sampling feeds Train only for the statistical models; Inference also unlocks the allocation tool; an arc returns to the Variables step
 
 The **Workflow** panel holds nine steps, used from top to bottom. A step stays locked until the step before it has produced what it needs. The other parts of the app open from the left rail (see `The app window <risk-window_>`_).
 
@@ -1461,7 +1461,7 @@ How variables are harmonized
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 .. figure:: https://raw.githubusercontent.com/sepal-contrib/spatial-risk-module/release/doc/anim/harmonization.gif
-    :alt: Three inputs, a coarse rotated raster, a fine categorical raster and vector lines, move onto one reference grid, take their values cell by cell inside the area of interest and end as an aligned stack
+    :alt: One reference grid falls on a categorical raster, a continuous raster and vector lines; the categorical cells copy the nearest class, the continuous cells blend, and the cells the lines cross take one value; the three results stack, aligned cell for cell
 
 .. list-table::
     :header-rows: 1
@@ -1659,6 +1659,9 @@ The four operations
     *   -   **Distance — distance to mask**
         -   For each pixel outside a mask, the distance to the nearest pixel of the mask. On roads, rivers or towns, this is the distance to the nearest road, river or town.
         -   One harmonized or derived layer.
+
+.. figure:: https://raw.githubusercontent.com/sepal-contrib/spatial-risk-module/release/doc/anim/derived.gif
+    :alt: A rectangle of forest in 2001 loses a corner and gains a strip by 2010; the loss layer has data inside the 2001 forest and marks the lost corner, the gain layer has data outside it and marks the regrown strip; the edge transform measures inward from the forest edge, the distance transform outward from roads and towns
 
 All four expect *presence masks*: layers where 1 means present and 0 means absent. The app does not check the values of the inputs: choosing suitable layers is up to you.
 
@@ -1895,6 +1898,9 @@ The app has no separate setting for a calibration or a validation period. A peri
 -   Each temporal layer of a dataset has its own year: the target and the features do not have to share one.
 
 To train on one period and check the result on another, create one dataset per period, as the step's help suggests: for example, one dataset whose target is the forest loss of the first period, with the features as they were at the start of that period, and a second dataset built the same way for the second period. Then train a model on the first dataset, and predict and evaluate on the second (see `Inference <risk-inference_>`_ and `Evaluation <risk-evaluation_>`_).
+
+.. figure:: https://raw.githubusercontent.com/sepal-contrib/spatial-risk-module/release/doc/anim/dataset.gif
+    :alt: A shelf of project layers by year; a first dataset names the 2001–2010 forest loss as its target and the 2001 forest, the 2001 forest edge, altitude and road distance as features; a second dataset names the 2010–2020 loss and the 2010 layers; a model trained on the first and applied to the second gives the risk map at 2010
 
 .. tip::
 
@@ -2185,6 +2191,9 @@ The three allocations of a stratified sample:
         -   "Total split proportionally to each class's pixel count." A class that covers 90 % of the valid pixels gets 90 % of the points.
     *   -   ``deforisk``
         -   "Draws the requested number from EACH class (forestatrisk-style)." The total is the number of samples multiplied by the number of classes: with 10000 samples and a loss layer of two classes (0 and 1), the sample holds 20000 points. This is the sampling of the deforisk plugin and of the forestatrisk package (see `Method and background <risk-background_>`_).
+
+.. figure:: https://raw.githubusercontent.com/sepal-contrib/spatial-risk-module/release/doc/anim/sampling.gif
+    :alt: On the same loss layer, a random sample puts few points on deforested pixels, a stratified sample with the deforisk allocation puts as many on deforested as on stable forest, and a systematic grid keeps only the points that fall on valid pixels
 
 In every allocation, a class with fewer valid pixels than its share gives all its pixels, and the missing points are not moved to the other classes: the total can be lower than the number asked for.
 
@@ -3059,6 +3068,9 @@ The dialog closes and the new row appears in the list as "running". Several pred
     *   -   **Prediction name**
         -   The name of the prediction in the lists and in its files.
         -   Suggested as the model, the dataset and (for a masked model) the mask, joined by two underscores; a run without mask ends in ``nomask``. Letters, digits, ``-`` and ``_`` are kept; any other character becomes ``_``. The line under the field shows the name the prediction is saved under.
+
+.. figure:: https://raw.githubusercontent.com/sepal-contrib/spatial-risk-module/release/doc/anim/mask.gif
+    :alt: A model applied without a mask gives a risk to every pixel where its features have data, cleared land and town included; with the forest at the start of the period as mask, only forest pixels get a risk and the others get none
 
 For a moving-window model, the prediction is saved once per window, with ``_w`` and the window size added to the name (for example ``mw_v1__validation_w5`` and ``mw_v1__validation_w11``); the line under the name lists them all.
 
@@ -4048,7 +4060,7 @@ Periods and years
 ^^^^^^^^^^^^^^^^^
 
 .. figure:: https://raw.githubusercontent.com/sepal-contrib/spatial-risk-module/release/doc/anim/periods.gif
-    :alt: Forest pixels turn into event pixels between the first two years and train a model; its risk map at the second year is compared with the events of the following period; a map at the third year looks forward
+    :alt: Three forests at 2001, 2010 and 2020. The losses of 2001–2010 train a model whose risk map at 2010 is checked against the losses of 2010–2020. The losses of both periods then train a model whose risk map at 2020 is used for the allocation
 
 The method works with three years, t1, t2 and t3, and four periods:
 
@@ -4088,7 +4100,7 @@ The models
 ^^^^^^^^^^
 
 .. figure:: https://raw.githubusercontent.com/sepal-contrib/spatial-risk-module/release/doc/anim/models.gif
-    :alt: On the same forest, the benchmark colours distance-to-edge classes by their observed event rate, while the moving window slides over the map and colours each cell by the local share of events
+    :alt: Left, the benchmark splits the forest into stripes by distance to the edge, each twice as wide as the last, up to a threshold, and colours each stripe by its event rate. Right, a window slides over the forest and colours each pixel by the share of events around it; a larger window gives a smoother map
 
 The app has five models, in two groups (see `The models <risk-models_>`_ for their options).
 
@@ -4103,6 +4115,9 @@ The second group is the statistical models, which follow the approach of the for
 -   **Random Forest** is a set of decision trees, which handles effects that are not linear and interactions between features; and
 -   **iCAR (Bayesian Spatial)** is a logistic regression with one more term, a spatial effect estimated on square cells, which accounts for what the features do not explain in each part of the area. It is fitted with forestatrisk and is the slowest of the three.
 
+.. figure:: https://raw.githubusercontent.com/sepal-contrib/spatial-risk-module/release/doc/anim/statistical.gif
+    :alt: Sample points read their distance to the forest edge and fall onto a plot as event or no event; a curve fitted to them colours every forest pixel by its distance; Random Forest fits steps instead of a curve; iCAR adds a spatial effect per square cell, raising the risk where there are more events than distance explains
+
 Risk classes
 ^^^^^^^^^^^^
 
@@ -4114,6 +4129,9 @@ Whatever the model, a risk map is a raster of whole numbers from 1 to 65535, whe
 -   an imported risk map is brought onto the same scale when it is imported.
 
 A class says nothing by itself. It gets a meaning from the *deforestation-rate table* of the map, which gives for each class the number of forest pixels and a deforestation rate (see `The deforestation-rate table <risk-allocation-table_>`_).
+
+.. figure:: https://raw.githubusercontent.com/sepal-contrib/spatial-risk-module/release/doc/anim/classes.gif
+    :alt: For each class of a risk map, the forest pixels and the deforested pixels of the period are counted into one row of the rate table, and their ratio gives the class its deforestation rate; the rates then colour the map, from low to high
 
 .. _risk-background-validation:
 

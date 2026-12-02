@@ -41,438 +41,454 @@
       id="root"
       data-composition-id="main"
       data-start="0"
-      data-duration="12"
+      data-duration="14.0"
       data-width="960"
       data-height="540"
     >
       <div id="stage"></div>
     </div>
     <script>
-      // Periods and years (doc "Method and background > Periods and years"):
-      // the events of t1-t2 (2000-2010) calibrate a model; its map at t2 is checked against the
-      // events of t2-t3 (validation); the model trained again on t1-t3 (historical) maps the risk
-      // at t3, which looks forward (forecast). A risk map covers the forest left at its date.
-      const INK = "#202124",
-        RULE = "#9aa0a6",
-        LINE = "#dadce0",
-        WHITE = "#ffffff",
-        FOREST = "#2e7d32",
-        CLEARED = "#e6e1d3",
-        EVENT = "#7b2cbf",
-        TRAIN = "#1f6fd1",
-        RISK = ["#fde68a", "#fbbf24", "#f97316", "#d62828"]; // low -> high
+      // Three forests at 2001, 2010 and 2020. The losses of 2001–2010 train a model whose risk map at 2010 is checked against the losses of 2010–2020. The losses of both periods then train a model whose risk map at 2020 is used for the allocation.
+      // Generated from the reviewed proposal page; edit here, then bash tools/docs/anim/build.sh periods.
+      // Shared helpers (the same in every new composition): palette, cells, frames, arrows, badges.
       const NS = "http://www.w3.org/2000/svg";
-      const el = (tag, attrs, parent) => {
-        const e = document.createElementNS(NS, tag);
-        for (const k in attrs) e.setAttribute(k, attrs[k]);
-        if (parent) parent.appendChild(e);
+      const el = (t, a, p) => {
+        const e = document.createElementNS(NS, t);
+        if (a) for (const k in a) e.setAttribute(k, a[k]);
+        if (p) p.appendChild(e);
         return e;
       };
-      const svg = el(
-        "svg",
-        { viewBox: "0 0 960 540" },
-        document.getElementById("stage")
-      );
-      const CAP =
-        "M12,3L1,9L12,15L21,10.09V17H23V9M5,13.18V17.18L12,21L19,17.18V13.18L12,17L5,13.18Z";
-      const SCATTER =
-        "M2,2H4V20H22V22H2V2M9,10A3,3 0 0,1 12,13A3,3 0 0,1 9,16A3,3 0 0,1 6,13A3,3 0 0,1 9,10M13,2A3,3 0 0,1 16,5A3,3 0 0,1 13,8A3,3 0 0,1 10,5A3,3 0 0,1 13,2M18,12A3,3 0 0,1 21,15A3,3 0 0,1 18,18A3,3 0 0,1 15,15A3,3 0 0,1 18,12Z";
-
-      // ---------------------------------------------------------------- the landscape
-      // deterministic hash in [0, 1)
-      const rnd = (c, r, s) => {
-        const v = Math.sin(c * 127.1 + r * 311.7 + s * 74.7) * 43758.5453;
-        return v - Math.floor(v);
+      const K = {
+        ink: "#202124",
+        muted: "#9aa0a6",
+        line: "#dadce0",
+        off: "#eef0ee",
+        white: "#ffffff",
+        forest: "#2e7d32",
+        cleared: "#e6e1d3",
+        event: "#7b2cbf",
+        train: "#1f6fd1",
+        green: "#5bb624",
+        greenInk: "#336f10",
+        nodata: "#d3d6db",
+        blue: "#1d4ed8",
+        risk: ["#fde68a", "#fbbf24", "#f97316", "#d62828"],
       };
-      const COLS = 12,
-        ROWS = 9,
-        C = 20;
-      // cleared at 2000: a road along the left and a clearing reaching in from it
-      const cleared0 = (c, r) =>
-        c <= 1 + (r >= 3 && r <= 5 ? 1 : 0) + (r === 4 ? 1 : 0) ||
-        (c >= 10 && r >= 7);
-      const key = (c, r) => `${c},${r}`;
-      const distTo = (open, c, r) => {
-        // distance (in cells) to the nearest non-forest cell
-        let d = 99;
-        for (const k of open) {
-          const [a, b] = k.split(",").map(Number);
-          d = Math.min(d, Math.hypot(a - c, b - r));
-        }
-        return d;
+      const ICONS = [
+        "M12,11.5A2.5,2.5 0 0,1 9.5,9A2.5,2.5 0 0,1 12,6.5A2.5,2.5 0 0,1 14.5,9A2.5,2.5 0 0,1 12,11.5M12,2A7,7 0 0,0 5,9C5,14.25 12,22 12,22C12,22 19,14.25 19,9A7,7 0 0,0 12,2Z",
+        "M12 0L3 7L4.63 8.27L12 14L19.36 8.27L21 7L12 0M19.37 10.73L12 16.47L4.62 10.74L3 12L12 19L21 12L19.37 10.73M19.37 15.73L12 21.47L4.62 15.74L3 17L12 24L21 17L19.37 15.73Z",
+        "M10,4V8H14V4H10M16,4V8H20V4H16M16,10V14H20V10H16M16,16V20H20V16H16M14,20V16H10V20H14M8,20V16H4V20H8M8,14V10H4V14H8M8,8V4H4V8H8M10,14H14V10H10V14M4,2H20A2,2 0 0,1 22,4V20A2,2 0 0,1 20,22H4C2.92,22 2,21.1 2,20V4A2,2 0 0,1 4,2Z",
+        "M17,14H19V17H22V19H19V22H17V19H14V17H17V14M11,16L2,9L11,2L20,9L11,16M11,18.54L12,17.75V18C12,18.71 12.12,19.39 12.35,20L11,21.07L2,14.07L3.62,12.81L11,18.54Z",
+        "M12,3C7.58,3 4,4.79 4,7C4,9.21 7.58,11 12,11C16.42,11 20,9.21 20,7C20,4.79 16.42,3 12,3M4,9V12C4,14.21 7.58,16 12,16C16.42,16 20,14.21 20,12V9C20,11.21 16.42,13 12,13C7.58,13 4,11.21 4,9M4,14V17C4,19.21 7.58,21 12,21C16.42,21 20,19.21 20,17V14C20,16.21 16.42,18 12,18C7.58,18 4,16.21 4,14Z",
+        "M7,11A3,3 0 0,1 10,14A3,3 0 0,1 7,17A3,3 0 0,1 4,14A3,3 0 0,1 7,11M11,3A3,3 0 0,1 14,6A3,3 0 0,1 11,9A3,3 0 0,1 8,6A3,3 0 0,1 11,3M16.6,14.6C18.25,14.6 19.6,15.94 19.6,17.6A3,3 0 0,1 16.6,20.6C14.94,20.6 13.6,19.25 13.6,17.6A3,3 0 0,1 16.6,14.6Z",
+        "M12,3L1,9L12,15L21,10.09V17H23V9M5,13.18V17.18L12,21L19,17.18V13.18L12,17L5,13.18Z",
+        "M15,19L9,16.89V5L15,7.11M20.5,3C20.44,3 20.39,3 20.34,3L15,5.1L9,3L3.36,4.9C3.15,4.97 3,5.15 3,5.38V20.5A0.5,0.5 0 0,0 3.5,21C3.55,21 3.61,21 3.66,20.97L9,18.9L15,21L20.64,19.1C20.85,19 21,18.85 21,18.62V3.5A0.5,0.5 0 0,0 20.5,3Z",
+        "M2,2H4V20H22V22H2V2M9,10A3,3 0 0,1 12,13A3,3 0 0,1 9,16A3,3 0 0,1 6,13A3,3 0 0,1 9,10M13,2A3,3 0 0,1 16,5A3,3 0 0,1 13,8A3,3 0 0,1 10,5A3,3 0 0,1 13,2M18,12A3,3 0 0,1 21,15A3,3 0 0,1 18,18A3,3 0 0,1 15,15A3,3 0 0,1 18,12Z",
+      ];
+      const PIE =
+        "M11,2V22C5.9,21.5 2,17.2 2,12C2,6.8 5.9,2.5 11,2M13,2V11H22C21.5,6.2 17.8,2.5 13,2M13,13V22C17.7,21.5 21.5,17.8 22,13H13Z";
+      const LOCK =
+        "M12,17A2,2 0 0,0 14,15C14,13.89 13.1,13 12,13A2,2 0 0,0 10,15A2,2 0 0,0 12,17M18,8A2,2 0 0,1 20,10V20A2,2 0 0,1 18,22H6A2,2 0 0,1 4,20V10C4,8.89 4.9,8 6,8H7V6A5,5 0 0,1 12,1A5,5 0 0,1 17,6V8H18M12,3A3,3 0 0,0 9,6V8H15V6A3,3 0 0,0 12,3Z";
+      const CHECK = "M21,7L9,19L3.5,13.5L4.91,12.09L9,16.17L19.59,5.59L21,7Z";
+      const rng = (seed) => {
+        let s = seed % 2147483647;
+        if (s <= 0) s += 2147483646;
+        return () => (s = (s * 16807) % 2147483647) / 2147483647;
       };
-      const all = [];
-      for (let r = 0; r < ROWS; r++)
-        for (let c = 0; c < COLS; c++) all.push([c, r]);
-      const open0 = new Set(
-        all.filter(([c, r]) => cleared0(c, r)).map(([c, r]) => key(c, r))
-      );
-      // events spread from the forest edge: most next to it, a few deeper in
-      const spread = (open, s) =>
-        all.filter(([c, r]) => {
-          if (open.has(key(c, r))) return false;
-          const d = distTo(open, c, r);
-          return d < 1.1
-            ? rnd(c, r, s) < 0.45
-            : d < 1.5
-            ? rnd(c, r, s) < 0.2
-            : d < 2.5
-            ? rnd(c, r, s) < 0.05
-            : rnd(c, r, s) < 0.01;
-        });
-      const E1 = spread(open0, 1);
-      const open1 = new Set([...open0, ...E1.map(([c, r]) => key(c, r))]);
-      const E2 = spread(open1, 2);
-      const open2 = new Set([...open1, ...E2.map(([c, r]) => key(c, r))]);
-      // the risk class of a forest cell: falls with the distance to the edge
-      const riskOf = (open, c, r) => {
-        const d = distTo(open, c, r);
-        return d < 1.1 ? 3 : d < 2.1 ? 2 : d < 3.1 ? 1 : 0;
-      };
-
-      // ---------------------------------------------------------------- time
-      const X = { 2000: 60, 2010: 360, 2020: 660 },
-        XEND = 930,
-        AX = 66;
-      el(
-        "line",
-        { x1: 30, y1: AX, x2: XEND, y2: AX, stroke: INK, "stroke-width": 3 },
-        svg
-      );
-      el(
-        "path",
-        {
-          d: `M${XEND} ${AX - 9}L${XEND + 18} ${AX}L${XEND} ${AX + 9}Z`,
-          fill: INK,
-        },
-        svg
-      );
-      for (const y in X) {
-        el(
-          "line",
-          {
-            x1: X[y],
-            y1: AX - 10,
-            x2: X[y],
-            y2: AX + 10,
-            stroke: INK,
-            "stroke-width": 3,
-          },
-          svg
-        );
-        const t = el(
-          "text",
-          {
-            x: X[y],
-            y: AX - 20,
-            "text-anchor": "middle",
-            "font-family": "sans-serif",
-            "font-size": 22,
-            "font-weight": 700,
-            fill: INK,
-          },
-          svg
-        );
-        t.textContent = y;
-        el(
-          "line",
-          {
-            x1: X[y],
-            y1: AX + 10,
-            x2: X[y],
-            y2: 500,
-            stroke: RULE,
-            "stroke-width": 1.5,
-            "stroke-dasharray": "4 6",
-          },
-          svg
-        );
-      }
-      // period bands. Row 1: calibration (train), validation (compare). Row 2: historical (train), forecast.
-      const BH = 30,
-        R1 = 92,
-        R2 = 132;
-      const band = (id, x1, x2, y, fill, stroke, dash) => {
-        el(
-          "rect",
-          {
-            x: x1 + 4,
-            y,
-            width: x2 - x1 - 8,
-            height: BH,
-            rx: 7,
-            fill: WHITE,
-            stroke: LINE,
-            "stroke-width": 2,
-            "stroke-dasharray": dash || "none",
-          },
-          svg
-        );
-        return el(
-          "rect",
-          {
-            id,
-            x: x1 + 4,
-            y,
-            width: x2 - x1 - 8,
-            height: BH,
-            rx: 7,
-            fill,
-            stroke,
-            "stroke-width": 2.5,
-            "stroke-dasharray": dash || "none",
-          },
-          svg
+      const hex = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+      const mix = (a, b, t) => {
+        const A = hex(a),
+          B = hex(b);
+        return (
+          "#" +
+          A.map((v, i) =>
+            Math.round(v + (B[i] - v) * Math.max(0, Math.min(1, t)))
+              .toString(16)
+              .padStart(2, "0")
+          ).join("")
         );
       };
-      const icon = (id, d, x, y, fill, s = 1) =>
+      const icon = (p, d, x, y, size, fill) =>
         el(
           "path",
           {
-            id,
             d,
             fill,
-            transform: `translate(${x - 12 * s} ${y - 12 * s}) scale(${s})`,
+            transform: `translate(${x - size / 2} ${y - size / 2}) scale(${
+              size / 24
+            })`,
           },
-          svg
+          p
         );
-      band("bCal", X[2000], X[2010], R1, TRAIN, TRAIN);
-      icon("iCal", CAP, (X[2000] + X[2010]) / 2, R1 + BH / 2, WHITE);
-      band("bVal", X[2010], X[2020], R1, "#efe6f8", EVENT);
-      icon("iVal", SCATTER, (X[2010] + X[2020]) / 2, R1 + BH / 2, EVENT);
-      band("bHis", X[2000], X[2020], R2, TRAIN, TRAIN);
-      icon("iHis", CAP, (X[2000] + X[2020]) / 2, R2 + BH / 2, WHITE);
-      band("bFor", X[2020], XEND - 10, R2, "#fde9e9", RISK[3], "8 6");
-      el(
-        "path",
-        {
-          id: "fArrow",
-          d: `M${X[2020] + 40} ${R2 + BH / 2}H${XEND - 50}M${XEND - 62} ${
-            R2 + 6
-          }L${XEND - 48} ${R2 + BH / 2}L${XEND - 62} ${R2 + BH - 6}`,
-          fill: "none",
-          stroke: RISK[3],
-          "stroke-width": 4,
-          "stroke-linecap": "round",
-          "stroke-linejoin": "round",
-        },
-        svg
-      );
-
-      // ---------------------------------------------------------------- the three maps
-      const MY = 236,
-        MX = [X[2000] + 30, X[2010] + 30, X[2020] + 30];
-      const panels = MX.map((mx, p) => {
+      // distance (8-neighbour steps) from each mask cell to the nearest non-mask cell; 0 off the mask
+      function bfs(mask, C, R) {
+        const N = C * R,
+          d = new Array(N).fill(1e9),
+          q = [];
+        for (let i = 0; i < N; i++)
+          if (!mask[i]) {
+            d[i] = 0;
+            q.push(i);
+          }
+        for (let h = 0; h < q.length; h++) {
+          const i = q[h],
+            x = i % C,
+            y = (i / C) | 0;
+          for (let dy = -1; dy <= 1; dy++)
+            for (let dx = -1; dx <= 1; dx++) {
+              const X = x + dx,
+                Y = y + dy;
+              if (X < 0 || Y < 0 || X >= C || Y >= R) continue;
+              const j = Y * C + X;
+              if (d[j] > d[i] + 1) {
+                d[j] = d[i] + 1;
+                q.push(j);
+              }
+            }
+        }
+        return d.map((v) => (v > 99 ? 99 : v));
+      }
+      function land(C, R, seed, pEv = 0.62) {
+        const r = rng(seed * 7919 + 13),
+          N = C * R,
+          f = new Array(N).fill(1),
+          ph = r() * 6,
+          bx = C * (0.55 + 0.15 * r()),
+          by = R * (0.22 + 0.12 * r()),
+          br = Math.min(C, R) * 0.17;
+        for (let y = 0; y < R; y++)
+          for (let x = 0; x < C; x++) {
+            const i = y * C + x;
+            if (x < C * 0.16 + Math.sin(y * 0.9 + ph) * C * 0.07) f[i] = 0;
+            if ((x - bx) ** 2 + ((y - by) * 1.2) ** 2 < br * br) f[i] = 0;
+            const ly = R * 0.78 - (x / C) * R * 0.3;
+            if (x > C * 0.2 && Math.abs(y - ly) < 0.5) f[i] = 0;
+          }
+        const dist = bfs(f, C, R),
+          ev = f.map((v, i) =>
+            v && r() < pEv * Math.exp(-(dist[i] - 1) / 1.1) ? 1 : 0
+          );
+        return { C, R, N, f, dist, ev, r };
+      }
+      const riskOfDist = (d) => (d <= 1 ? 3 : d <= 2 ? 2 : d <= 4 ? 1 : 0);
+      function cells(p, x0, y0, C, R, s, fill, skip) {
+        const g = el("g", null, p),
+          a = [];
+        for (let y = 0; y < R; y++)
+          for (let x = 0; x < C; x++) {
+            const i = y * C + x;
+            if (skip && skip(i, x, y)) {
+              a.push(null);
+              continue;
+            }
+            a.push(
+              el(
+                "rect",
+                {
+                  x: x0 + x * s,
+                  y: y0 + y * s,
+                  width: s - 1.5,
+                  height: s - 1.5,
+                  rx: Math.min(3, s / 6),
+                  fill: fill(i, x, y),
+                },
+                g
+              )
+            );
+          }
+        return { g, a };
+      }
+      const frame = (p, x, y, w, h) =>
         el(
           "rect",
           {
-            x: mx - 4,
-            y: MY - 4,
-            width: COLS * C + 8,
-            height: ROWS * C + 8,
-            rx: 6,
-            fill: WHITE,
-            stroke: RULE,
-            "stroke-width": 2,
-            "stroke-dasharray": p ? "6 6" : "none",
+            x: x - 5,
+            y: y - 5,
+            width: w + 8.5,
+            height: h + 8.5,
+            rx: 7,
+            fill: "#fff",
+            stroke: K.line,
           },
-          svg
+          p
         );
-        return el("g", { id: `m${p}` }, svg);
-      });
-      const cellAt = (g, c, r, fill, cls, inset = 1) =>
+      function arrow(p, x1, y1, x2, y2, c, w) {
+        const g = el("g", null, p),
+          a = Math.atan2(y2 - y1, x2 - x1);
         el(
-          "rect",
+          "line",
           {
-            class: cls,
-            x: MX[+g.id[1]] + c * C + inset,
-            y: MY + r * C + inset,
-            width: C - 2 * inset,
-            height: C - 2 * inset,
-            rx: 2,
-            fill,
+            x1,
+            y1,
+            x2: x2 - 8 * Math.cos(a),
+            y2: y2 - 8 * Math.sin(a),
+            stroke: c,
+            "stroke-width": w || 2.5,
+            "stroke-linecap": "round",
           },
-          g
-        );
-      // map 1: forest of 2000; the 2000-2010 events appear on it
-      for (const [c, r] of all)
-        cellAt(panels[0], c, r, open0.has(key(c, r)) ? CLEARED : FOREST, "");
-      // order of appearance along the period: a stable shuffle
-      const order = (cells, s) =>
-        cells
-          .slice()
-          .sort((a, b) => rnd(a[0], a[1], s + 9) - rnd(b[0], b[1], s + 9));
-      const E1o = order(E1, 1),
-        E2o = order(E2, 2);
-      E1o.forEach(
-        ([c, r], k) => (cellAt(panels[0], c, r, EVENT, "e1").id = `a${k}`)
-      );
-      // map 2: risk at 2010 over the forest left at 2010; the 2010-2020 events land on it
-      for (const [c, r] of all)
-        cellAt(
-          panels[1],
-          c,
-          r,
-          open1.has(key(c, r)) ? CLEARED : RISK[riskOf(open1, c, r)],
-          "m1c"
-        );
-      E2o.forEach(([c, r], k) => {
-        const e = cellAt(panels[1], c, r, EVENT, "e2", 5);
-        e.setAttribute("id", `b${k}`);
-        e.setAttribute("stroke", WHITE);
-        e.setAttribute("stroke-width", 2);
-      });
-      // map 3: risk at 2020 over the forest left at 2020
-      for (const [c, r] of all)
-        cellAt(
-          panels[2],
-          c,
-          r,
-          open2.has(key(c, r)) ? CLEARED : RISK[riskOf(open2, c, r)],
-          "m2c"
-        );
-      // the model between the maps (trained, then applied)
-      const model = (id, x) => {
-        const g = el(
-          "g",
-          { id, transform: `translate(${x} ${MY + (ROWS * C) / 2})` },
-          svg
-        );
-        el(
-          "circle",
-          { r: 24, fill: TRAIN, stroke: WHITE, "stroke-width": 3 },
           g
         );
         el(
           "path",
-          { d: CAP, fill: WHITE, transform: "translate(-15 -15) scale(1.25)" },
+          {
+            d: "M0,0 L-11,-6 L-11,6Z",
+            fill: c,
+            transform: `translate(${x2} ${y2}) rotate(${(a * 180) / Math.PI})`,
+          },
           g
         );
         return g;
+      }
+      const badge = (p, x, y, r, bg, d, fg) => {
+        const g = el("g", null, p);
+        el("circle", { cx: x, cy: y, r, fill: bg }, g);
+        icon(g, d, x, y, r * 1.3, fg);
+        return g;
       };
-      model("mod1", X[2010]);
-      model("mod2", X[2020]);
-      // the comparison under map 2 (predicted vs observed)
-      const ck = el(
-        "g",
-        {
-          id: "ck",
-          transform: `translate(${MX[1] + (COLS * C) / 2} ${
-            MY + ROWS * C + 36
-          })`,
-        },
-        svg
-      );
-      el("circle", { r: 20, fill: EVENT }, ck);
-      el(
-        "path",
-        {
-          d: SCATTER,
-          fill: WHITE,
-          transform: "translate(-13 -13) scale(1.0833)",
-        },
-        ck
-      );
+      const pts = (list) =>
+        "M" +
+        list.map((q) => q[0].toFixed(1) + "," + q[1].toFixed(1)).join(" L");
+      const ON = { opacity: 1 },
+        B = {};
 
-      // cursor ("today")
-      const cur = el("g", { id: "cur" }, svg);
-      el(
-        "circle",
-        { cx: 0, cy: AX, r: 10, fill: INK, stroke: WHITE, "stroke-width": 3 },
-        cur
-      );
-
-      // ---------------------------------------------------------------- initial state
-      const BANDS = ["#bCal", "#bVal", "#bHis", "#bFor"];
-      gsap.set(BANDS, { scaleX: 0, transformOrigin: "0% 50%" });
-      gsap.set("#iCal, #iVal, #iHis, #fArrow", { opacity: 0 });
-      gsap.set("#m1, #m2", { opacity: 0 });
-      gsap.set(".e1, .e2", {
-        opacity: 0,
-        scale: 0,
-        transformOrigin: "50% 50%",
-      });
-      gsap.set("#mod1, #mod2, #ck", {
-        opacity: 0,
-        scale: 0.3,
-        transformOrigin: "50% 50%",
-      });
-      gsap.set("#cur", { x: X[2000] });
-
-      const tl = gsap.timeline({ paused: true });
-      const pop = (sel, t, d = 0.3) =>
-        tl.to(
-          sel,
-          { opacity: 1, scale: 1, duration: d, ease: "back.out(2.2)" },
-          t
-        );
-      const flash = (sel, t) =>
-        tl.fromTo(
-          sel,
-          { scale: 1 },
+      /* ---------- 2. periods ---------- */
+      B.periods = (svg) => {
+        const tl = gsap.timeline(),
+          C = 10,
+          R = 8,
+          s = 20,
+          W = C * s,
+          H = R * s,
+          MY = 200,
+          X = [200, 480, 760],
+          TH = [2.5, 4.5, 6.5];
+        // regular front advancing from the bottom-left corner: a cell is forest at year k while v >= TH[k]
+        const v = (i) => (i % C) + 0.5 * (R - 1 - ((i / C) | 0)),
+          fAt = (k, i) => v(i) >= TH[k],
+          rk = (k, i) => {
+            const d = v(i) - TH[k];
+            return d < 1 ? 3 : d < 2 ? 2 : d < 3.5 ? 1 : 0;
+          };
+        const lost = (a, b) => (i) => v(i) >= TH[a] && v(i) < TH[b];
+        arrow(svg, 60, 70, 935, 70, K.ink, 2);
+        ["2001", "2010", "2020"].forEach((yr, k) => {
+          el(
+            "line",
+            {
+              x1: X[k],
+              y1: 62,
+              x2: X[k],
+              y2: MY - 8,
+              stroke: K.line,
+              "stroke-dasharray": "4 5",
+            },
+            svg
+          );
+          el("circle", { cx: X[k], cy: 70, r: 5, fill: K.ink }, svg);
+          const t = el(
+            "text",
+            {
+              x: X[k],
+              y: 50,
+              "text-anchor": "middle",
+              "font-size": 16,
+              "font-weight": 700,
+              "font-family": "sans-serif",
+              fill: K.ink,
+            },
+            svg
+          );
+          t.textContent = yr;
+        });
+        const bar = (x1, x2, y, c, dash) => {
+          el(
+            "rect",
+            {
+              x: x1 + 3,
+              y,
+              width: x2 - x1 - 6,
+              height: 16,
+              rx: 8,
+              fill: "#fff",
+              stroke: dash ? c : K.line,
+              "stroke-dasharray": dash ? "6 5" : "none",
+            },
+            svg
+          );
+          const b = el(
+            "rect",
+            {
+              x: x1 + 3,
+              y,
+              width: x2 - x1 - 6,
+              height: 16,
+              rx: 8,
+              fill: dash ? "#fbd2bf" : c,
+            },
+            svg
+          );
+          gsap.set(b, { scaleX: 0, transformOrigin: "0% 50%" });
+          return b;
+        };
+        const bCal = bar(X[0], X[1], 92, K.train),
+          bVal = bar(X[1], X[2], 92, "#b48ee0"),
+          bHis = bar(X[0], X[2], 120, K.train),
+          bFor = bar(X[2], 930, 120, "#e4572e", 1);
+        const maps = X.map((cx, k) => {
+          frame(svg, cx - W / 2, MY, W, H);
+          return cells(svg, cx - W / 2, MY, C, R, s, (i) =>
+            fAt(k, i) ? K.forest : K.cleared
+          );
+        });
+        const calEv = maps[0].a.filter((c, i) => lost(0, 1)(i)),
+          valEv = maps[0].a.filter((c, i) => lost(1, 2)(i));
+        const valMarks = [];
+        for (let i = 0; i < C * R; i++)
+          if (lost(1, 2)(i))
+            valMarks.push(
+              el(
+                "rect",
+                {
+                  x: X[1] - W / 2 + (i % C) * s + 3.5,
+                  y: MY + ((i / C) | 0) * s + 3.5,
+                  width: s - 8.5,
+                  height: s - 8.5,
+                  rx: 2,
+                  fill: "none",
+                  stroke: K.event,
+                  "stroke-width": 2.8,
+                  opacity: 0,
+                },
+                svg
+              )
+            );
+        const mid = MY + H / 2,
+          a1 = arrow(
+            svg,
+            X[0] + W / 2 + 6,
+            mid,
+            X[1] - W / 2 - 8,
+            mid,
+            K.train
+          ),
+          aF = arrow(svg, X[2] + W / 2 + 6, mid, 890, mid, "#e4572e");
+        gsap.set([a1, aF], { opacity: 0 });
+        const cap1 = badge(
+            svg,
+            (X[0] + X[1]) / 2,
+            mid,
+            17,
+            K.train,
+            ICONS[6],
+            "#fff"
+          ),
+          chk = badge(svg, X[1], MY + H + 34, 17, K.event, CHECK, "#fff");
+        const arc = el(
+          "path",
           {
-            scale: 1.25,
-            duration: 0.16,
-            repeat: 1,
-            yoyo: true,
-            transformOrigin: "50% 50%",
+            d: `M${X[0]},${MY + H + 12} C${X[0]},${MY + H + 92} ${X[2]},${
+              MY + H + 92
+            } ${X[2]},${MY + H + 14}`,
+            fill: "none",
+            stroke: K.train,
+            "stroke-width": 2.5,
+            pathLength: 1,
+            "stroke-dasharray": 1,
+            "stroke-dashoffset": 1,
           },
-          t
+          svg
         );
-      const run = (from, to, t, dur, band, events, tag) => {
-        tl.to("#cur", { x: X[to] || to, duration: dur, ease: "none" }, t);
-        tl.to(band, { scaleX: 1, duration: dur, ease: "none" }, t);
-        events.forEach((_, k) =>
-          pop(`#${tag}${k}`, t + 0.1 + (k / events.length) * (dur - 0.3), 0.22)
+        const arcHead = el(
+          "path",
+          {
+            d: "M0,0 L-11,-6 L-11,6Z",
+            fill: K.train,
+            transform: `translate(${X[2]} ${MY + H + 10}) rotate(-90)`,
+            opacity: 0,
+          },
+          svg
         );
+        const cap2 = badge(
+            svg,
+            (X[0] + X[2]) / 2,
+            MY + H + 72,
+            17,
+            K.train,
+            ICONS[6],
+            "#fff"
+          ),
+          pie = badge(svg, 912, mid, 17, "#e4572e", PIE, "#fff");
+        gsap.set([cap1, chk, cap2, pie], {
+          scale: 0,
+          transformOrigin: "50% 50%",
+        });
+        const pop = (g, t) =>
+          tl.to(g, { scale: 1, duration: 0.35, ease: "back.out(2)" }, t);
+        const toRisk = (k, t) =>
+          tl.to(
+            maps[k].a,
+            {
+              fill: (j) => (fAt(k, j) ? K.risk[rk(k, j)] : K.cleared),
+              duration: 0.3,
+              stagger: (j) => (fAt(k, j) ? (v(j) - TH[k]) * 0.12 : 0),
+            },
+            t
+          );
+        // pass 1: calibration, then validation
+        tl.to(bCal, { scaleX: 1, duration: 1.2, ease: "none" }, 0.6).to(
+          calEv,
+          { fill: K.event, duration: 0.25, stagger: 0.05 },
+          0.7
+        );
+        tl.to(a1, { opacity: 1, duration: 0.3 }, 2);
+        pop(cap1, 2.2);
+        toRisk(1, 2.6);
+        tl.to(bVal, { scaleX: 1, duration: 1, ease: "none" }, 4.1).to(
+          valMarks,
+          { opacity: 1, duration: 0.25, stagger: 0.06 },
+          4.2
+        );
+        pop(chk, 5.3);
+        // pass 2: historical, then forecast
+        const T = 6.8;
+        tl.to([bCal, bVal], { opacity: 0.25, duration: 0.4 }, T)
+          .to([a1, cap1, chk, ...valMarks], { opacity: 0, duration: 0.4 }, T)
+          .to(
+            maps[1].a,
+            { fill: (j) => (fAt(1, j) ? K.forest : K.cleared), duration: 0.4 },
+            T
+          );
+        tl.to(bHis, { scaleX: 1, duration: 1.4, ease: "none" }, T + 0.4).to(
+          valEv,
+          { fill: K.event, duration: 0.25, stagger: 0.05 },
+          T + 0.9
+        );
+        tl.to(
+          arc,
+          { attr: { "stroke-dashoffset": 0 }, duration: 0.8 },
+          T + 2
+        ).to(arcHead, { opacity: 1, duration: 0.2 }, T + 2.7);
+        pop(cap2, T + 2.4);
+        toRisk(2, T + 2.9);
+        tl.to(bFor, { scaleX: 1, duration: 0.9, ease: "none" }, T + 4.4).to(
+          aF,
+          { opacity: 1, duration: 0.3 },
+          T + 5
+        );
+        pop(pie, T + 5.2);
+        tl.to({}, { duration: 1.6 }, T + 5.6);
+        return tl;
       };
-      // 1. calibration: the 2000-2010 events
-      let t = 0.5;
-      run(2000, 2010, t, 2.4, "#bCal", E1o, "a");
-      tl.to("#iCal", { opacity: 1, duration: 0.3 }, t + 2.2);
-      // the model learns from them, then maps the risk at 2010
-      t = 3.2;
-      flash(".e1", t);
-      pop("#mod1", t + 0.2, 0.4);
-      tl.to("#m1", { opacity: 1, duration: 0.5 }, t + 0.8);
-      // 2. validation: the 2010-2020 events land on the 2010 map
-      t = 4.7;
-      run(2010, 2020, t, 2.4, "#bVal", E2o, "b");
-      t = 7.3;
-      flash(".e2", t);
-      tl.to("#iVal", { opacity: 1, duration: 0.3 }, t + 0.1);
-      pop("#ck", t + 0.2, 0.4);
-      // 3. trained again on 2000-2020, it maps the risk at 2020: the forecast
-      t = 8.1;
-      tl.to("#bHis", { scaleX: 1, duration: 0.6, ease: "power1.inOut" }, t);
-      tl.to("#iHis", { opacity: 1, duration: 0.3 }, t + 0.5);
-      flash(".e1, .e2", t + 0.6);
-      pop("#mod2", t + 0.8, 0.4);
-      tl.to("#m2", { opacity: 1, duration: 0.5 }, t + 1.2);
-      tl.to("#bFor", { scaleX: 1, duration: 0.5, ease: "power1.out" }, t + 1.4);
-      tl.to("#fArrow", { opacity: 1, duration: 0.3 }, t + 1.7);
-      tl.to(
-        "#cur",
-        { x: XEND - 40, duration: 0.9, ease: "power1.inOut" },
-        t + 1.4
+
+      window.__timelines = window.__timelines || {};
+      const svg = el(
+        "svg",
+        { viewBox: "0 0 960 540", width: 960, height: 540 },
+        document.getElementById("stage")
       );
-      // back to the start
-      const RS = 11.0,
-        RD = 0.5;
-      tl.to(BANDS, { scaleX: 0, duration: RD, ease: "power2.inOut" }, RS);
-      tl.to(
-        "#iCal, #iVal, #iHis, #fArrow, #m1, #m2",
-        { opacity: 0, duration: RD },
-        RS
-      );
-      tl.to(".e1, .e2", { opacity: 0, scale: 0, duration: RD }, RS);
-      tl.to("#mod1, #mod2, #ck", { opacity: 0, scale: 0.3, duration: RD }, RS);
-      tl.to(
-        "#cur",
-        { x: X[2000], duration: RD + 0.2, ease: "power2.inOut" },
-        RS
-      );
-      tl.set({}, {}, 12);
+      const tl = gsap.timeline({ paused: true });
+      tl.add(B.periods(svg), 0);
+      tl.set({}, {}, 14.0);
       window.__timelines["main"] = tl;
     </script>
   </body>

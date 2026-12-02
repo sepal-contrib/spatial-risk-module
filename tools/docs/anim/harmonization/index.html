@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=960, height=540" />
-    <title>Harmonization</title>
+    <title>How variables are harmonized</title>
     <script src="https://cdn.jsdelivr.net/npm/gsap@3.14.2/dist/gsap.min.js"></script>
     <style>
       * {
@@ -41,472 +41,612 @@
       id="root"
       data-composition-id="main"
       data-start="0"
-      data-duration="11"
+      data-duration="11.5"
       data-width="960"
       data-height="540"
     >
       <div id="stage"></div>
     </div>
     <script>
-      // Harmonization (doc "Harmonization > How variables are harmonized"): every source layer,
-      // whatever its CRS, pixel size and extent, is brought onto the one reference grid.
-      // A continuous raster is resampled bilinearly, a categorical raster by nearest neighbour,
-      // a vector layer is burned (1 where a feature is, 0 elsewhere). The cells outside the
-      // area of interest stay empty. The results are aligned cell for cell.
-      const INK = "#202124",
-        RULE = "#9aa0a6",
-        LINE = "#dadce0",
-        WHITE = "#ffffff",
-        EMPTY = "#f1f2f0";
+      // One reference grid falls on a categorical raster, a continuous raster and vector lines; the categorical cells copy the nearest class, the continuous cells blend, and the cells the lines cross take one value; the three results stack, aligned cell for cell.
+      // Generated from the reviewed proposal page; edit here, then bash tools/docs/anim/build.sh harmonization.
+      // Shared helpers (the same in every new composition): palette, cells, frames, arrows, badges.
       const NS = "http://www.w3.org/2000/svg";
-      const el = (tag, attrs, parent) => {
-        const e = document.createElementNS(NS, tag);
-        for (const k in attrs) e.setAttribute(k, attrs[k]);
-        if (parent) parent.appendChild(e);
+      const el = (t, a, p) => {
+        const e = document.createElementNS(NS, t);
+        if (a) for (const k in a) e.setAttribute(k, a[k]);
+        if (p) p.appendChild(e);
         return e;
       };
-      const svg = el(
-        "svg",
-        { viewBox: "0 0 960 540" },
-        document.getElementById("stage")
-      );
+      const K = {
+        ink: "#202124",
+        muted: "#9aa0a6",
+        line: "#dadce0",
+        off: "#eef0ee",
+        white: "#ffffff",
+        forest: "#2e7d32",
+        cleared: "#e6e1d3",
+        event: "#7b2cbf",
+        train: "#1f6fd1",
+        green: "#5bb624",
+        greenInk: "#336f10",
+        nodata: "#d3d6db",
+        blue: "#1d4ed8",
+        risk: ["#fde68a", "#fbbf24", "#f97316", "#d62828"],
+      };
+      const ICONS = [
+        "M12,11.5A2.5,2.5 0 0,1 9.5,9A2.5,2.5 0 0,1 12,6.5A2.5,2.5 0 0,1 14.5,9A2.5,2.5 0 0,1 12,11.5M12,2A7,7 0 0,0 5,9C5,14.25 12,22 12,22C12,22 19,14.25 19,9A7,7 0 0,0 12,2Z",
+        "M12 0L3 7L4.63 8.27L12 14L19.36 8.27L21 7L12 0M19.37 10.73L12 16.47L4.62 10.74L3 12L12 19L21 12L19.37 10.73M19.37 15.73L12 21.47L4.62 15.74L3 17L12 24L21 17L19.37 15.73Z",
+        "M10,4V8H14V4H10M16,4V8H20V4H16M16,10V14H20V10H16M16,16V20H20V16H16M14,20V16H10V20H14M8,20V16H4V20H8M8,14V10H4V14H8M8,8V4H4V8H8M10,14H14V10H10V14M4,2H20A2,2 0 0,1 22,4V20A2,2 0 0,1 20,22H4C2.92,22 2,21.1 2,20V4A2,2 0 0,1 4,2Z",
+        "M17,14H19V17H22V19H19V22H17V19H14V17H17V14M11,16L2,9L11,2L20,9L11,16M11,18.54L12,17.75V18C12,18.71 12.12,19.39 12.35,20L11,21.07L2,14.07L3.62,12.81L11,18.54Z",
+        "M12,3C7.58,3 4,4.79 4,7C4,9.21 7.58,11 12,11C16.42,11 20,9.21 20,7C20,4.79 16.42,3 12,3M4,9V12C4,14.21 7.58,16 12,16C16.42,16 20,14.21 20,12V9C20,11.21 16.42,13 12,13C7.58,13 4,11.21 4,9M4,14V17C4,19.21 7.58,21 12,21C16.42,21 20,19.21 20,17V14C20,16.21 16.42,18 12,18C7.58,18 4,16.21 4,14Z",
+        "M7,11A3,3 0 0,1 10,14A3,3 0 0,1 7,17A3,3 0 0,1 4,14A3,3 0 0,1 7,11M11,3A3,3 0 0,1 14,6A3,3 0 0,1 11,9A3,3 0 0,1 8,6A3,3 0 0,1 11,3M16.6,14.6C18.25,14.6 19.6,15.94 19.6,17.6A3,3 0 0,1 16.6,20.6C14.94,20.6 13.6,19.25 13.6,17.6A3,3 0 0,1 16.6,14.6Z",
+        "M12,3L1,9L12,15L21,10.09V17H23V9M5,13.18V17.18L12,21L19,17.18V13.18L12,17L5,13.18Z",
+        "M15,19L9,16.89V5L15,7.11M20.5,3C20.44,3 20.39,3 20.34,3L15,5.1L9,3L3.36,4.9C3.15,4.97 3,5.15 3,5.38V20.5A0.5,0.5 0 0,0 3.5,21C3.55,21 3.61,21 3.66,20.97L9,18.9L15,21L20.64,19.1C20.85,19 21,18.85 21,18.62V3.5A0.5,0.5 0 0,0 20.5,3Z",
+        "M2,2H4V20H22V22H2V2M9,10A3,3 0 0,1 12,13A3,3 0 0,1 9,16A3,3 0 0,1 6,13A3,3 0 0,1 9,10M13,2A3,3 0 0,1 16,5A3,3 0 0,1 13,8A3,3 0 0,1 10,5A3,3 0 0,1 13,2M18,12A3,3 0 0,1 21,15A3,3 0 0,1 18,18A3,3 0 0,1 15,15A3,3 0 0,1 18,12Z",
+      ];
+      const PIE =
+        "M11,2V22C5.9,21.5 2,17.2 2,12C2,6.8 5.9,2.5 11,2M13,2V11H22C21.5,6.2 17.8,2.5 13,2M13,13V22C17.7,21.5 21.5,17.8 22,13H13Z";
+      const LOCK =
+        "M12,17A2,2 0 0,0 14,15C14,13.89 13.1,13 12,13A2,2 0 0,0 10,15A2,2 0 0,0 12,17M18,8A2,2 0 0,1 20,10V20A2,2 0 0,1 18,22H6A2,2 0 0,1 4,20V10C4,8.89 4.9,8 6,8H7V6A5,5 0 0,1 12,1A5,5 0 0,1 17,6V8H18M12,3A3,3 0 0,0 9,6V8H15V6A3,3 0 0,0 12,3Z";
+      const CHECK = "M21,7L9,19L3.5,13.5L4.91,12.09L9,16.17L19.59,5.59L21,7Z";
+      const rng = (seed) => {
+        let s = seed % 2147483647;
+        if (s <= 0) s += 2147483646;
+        return () => (s = (s * 16807) % 2147483647) / 2147483647;
+      };
+      const hex = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
       const mix = (a, b, t) => {
-        const p = (h, i) => parseInt(h.slice(1 + 2 * i, 3 + 2 * i), 16);
+        const A = hex(a),
+          B = hex(b);
         return (
           "#" +
-          [0, 1, 2]
-            .map((i) =>
-              Math.round(p(a, i) + (p(b, i) - p(a, i)) * t)
-                .toString(16)
-                .padStart(2, "0")
-            )
-            .join("")
+          A.map((v, i) =>
+            Math.round(v + (B[i] - v) * Math.max(0, Math.min(1, t)))
+              .toString(16)
+              .padStart(2, "0")
+          ).join("")
         );
       };
-
-      // ---------------------------------------------------------------- the reference grid
-      const C = 24,
-        COLS = 14,
-        ROWS = 10,
-        GX = 330,
-        GY = 150,
-        GW = COLS * C,
-        GH = ROWS * C;
-      const GCX = GX + GW / 2,
-        GCY = GY + GH / 2;
-      const AOI = [
-        [40, 22],
-        [190, 8],
-        [318, 52],
-        [330, 160],
-        [262, 232],
-        [120, 226],
-        [14, 150],
-      ].map(([x, y]) => [GX + x, GY + y]);
-      const inside = (x, y) => {
-        let hit = false;
-        for (let i = 0, j = AOI.length - 1; i < AOI.length; j = i++) {
-          const [xi, yi] = AOI[i],
-            [xj, yj] = AOI[j];
-          if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi)
-            hit = !hit;
+      const icon = (p, d, x, y, size, fill) =>
+        el(
+          "path",
+          {
+            d,
+            fill,
+            transform: `translate(${x - size / 2} ${y - size / 2}) scale(${
+              size / 24
+            })`,
+          },
+          p
+        );
+      // distance (8-neighbour steps) from each mask cell to the nearest non-mask cell; 0 off the mask
+      function bfs(mask, C, R) {
+        const N = C * R,
+          d = new Array(N).fill(1e9),
+          q = [];
+        for (let i = 0; i < N; i++)
+          if (!mask[i]) {
+            d[i] = 0;
+            q.push(i);
+          }
+        for (let h = 0; h < q.length; h++) {
+          const i = q[h],
+            x = i % C,
+            y = (i / C) | 0;
+          for (let dy = -1; dy <= 1; dy++)
+            for (let dx = -1; dx <= 1; dx++) {
+              const X = x + dx,
+                Y = y + dy;
+              if (X < 0 || Y < 0 || X >= C || Y >= R) continue;
+              const j = Y * C + X;
+              if (d[j] > d[i] + 1) {
+                d[j] = d[i] + 1;
+                q.push(j);
+              }
+            }
         }
-        return hit;
-      };
-      const cells = [];
-      for (let r = 0; r < ROWS; r++)
-        for (let c = 0; c < COLS; c++) {
-          const x = GX + c * C + C / 2,
-            y = GY + r * C + C / 2;
-          if (inside(x, y)) cells.push({ c, r, x, y });
-        }
-
-      // ---------------------------------------------------------------- the three sources
-      // 1. continuous raster (an altitude): coarse pixels, rotated grid, larger extent
-      const altitude = (x, y) =>
-        0.5 +
-        0.32 * Math.sin((x - 300) / 70) * Math.cos((y - 170) / 60) +
-        0.18 * Math.sin((x + y) / 110);
-      const ALT = (v) =>
-        mix(
-          "#f3e7c9",
-          "#7a4a1f",
-          Math.round(5 * Math.max(0, Math.min(1, v))) / 5
-        ); // 6 shades
-      // 2. categorical raster: fine pixels, rotated the other way, offset extent
-      const CAT = ["#e9c46a", "#2a9d8f", "#e76f51"];
-      const category = (x, y) =>
-        Math.hypot(x - 560, y - 230) < 95 ? 1 : x + 0.6 * y < 560 ? 2 : 0;
-      // 3. vector lines (a river and a road)
-      const BLUE = "#1d4ed8";
-      const LINES = [
-        [
-          [290, 330],
-          [380, 300],
-          [450, 320],
-          [520, 270],
-          [600, 250],
-          [700, 170],
-        ],
-        [
-          [420, 120],
-          [450, 200],
-          [470, 260],
-          [455, 330],
-          [480, 420],
-        ],
-      ];
-      const SRC = [
-        {
-          kind: "cont",
-          px: 46,
-          ang: 11,
-          cx: GCX + 18,
-          cy: GCY - 10,
-          w: 414,
-          h: 322,
-        },
-        {
-          kind: "cat",
-          px: 15,
-          ang: -7,
-          cx: GCX - 12,
-          cy: GCY + 12,
-          w: 390,
-          h: 300,
-        },
-        { kind: "vec" },
-      ];
-      const THUMB = [
-          [150, 125],
-          [150, 285],
-          [150, 435],
-        ],
-        TS = 0.36;
-      // a source pixel lattice, drawn in world coordinates (its position over the grid)
-      const toSrc = (s, x, y) => {
-        // world -> the source's own (unrotated) frame
-        const a = (-s.ang * Math.PI) / 180,
-          dx = x - s.cx,
-          dy = y - s.cy;
-        return [
-          dx * Math.cos(a) - dy * Math.sin(a),
-          dx * Math.sin(a) + dy * Math.cos(a),
-        ];
-      };
-      const toWorld = (s, u, v) => {
-        const a = (s.ang * Math.PI) / 180;
-        return [
-          s.cx + u * Math.cos(a) - v * Math.sin(a),
-          s.cy + u * Math.sin(a) + v * Math.cos(a),
-        ];
-      };
-      const valueAt = (s, x, y) =>
-        s.kind === "cont" ? altitude(x, y) : category(x, y);
-      const colour = (s, v) => (s.kind === "cont" ? ALT(v) : CAT[v]);
-      const gSrc = el("g", {}, svg);
-      SRC.forEach((s, k) => {
-        const g = el("g", { id: `s${k}` }, gSrc);
-        if (s.kind === "vec") {
-          for (const L of LINES)
-            el(
-              "polyline",
-              {
-                points: L.map((p) => p.join(",")).join(" "),
-                fill: "none",
-                stroke: BLUE,
-                "stroke-width": 5,
-                "stroke-linecap": "round",
-                "stroke-linejoin": "round",
-              },
-              g
+        return d.map((v) => (v > 99 ? 99 : v));
+      }
+      function land(C, R, seed, pEv = 0.62) {
+        const r = rng(seed * 7919 + 13),
+          N = C * R,
+          f = new Array(N).fill(1),
+          ph = r() * 6,
+          bx = C * (0.55 + 0.15 * r()),
+          by = R * (0.22 + 0.12 * r()),
+          br = Math.min(C, R) * 0.17;
+        for (let y = 0; y < R; y++)
+          for (let x = 0; x < C; x++) {
+            const i = y * C + x;
+            if (x < C * 0.16 + Math.sin(y * 0.9 + ph) * C * 0.07) f[i] = 0;
+            if ((x - bx) ** 2 + ((y - by) * 1.2) ** 2 < br * br) f[i] = 0;
+            const ly = R * 0.78 - (x / C) * R * 0.3;
+            if (x > C * 0.2 && Math.abs(y - ly) < 0.5) f[i] = 0;
+          }
+        const dist = bfs(f, C, R),
+          ev = f.map((v, i) =>
+            v && r() < pEv * Math.exp(-(dist[i] - 1) / 1.1) ? 1 : 0
+          );
+        return { C, R, N, f, dist, ev, r };
+      }
+      const riskOfDist = (d) => (d <= 1 ? 3 : d <= 2 ? 2 : d <= 4 ? 1 : 0);
+      function cells(p, x0, y0, C, R, s, fill, skip) {
+        const g = el("g", null, p),
+          a = [];
+        for (let y = 0; y < R; y++)
+          for (let x = 0; x < C; x++) {
+            const i = y * C + x;
+            if (skip && skip(i, x, y)) {
+              a.push(null);
+              continue;
+            }
+            a.push(
+              el(
+                "rect",
+                {
+                  x: x0 + x * s,
+                  y: y0 + y * s,
+                  width: s - 1.5,
+                  height: s - 1.5,
+                  rx: Math.min(3, s / 6),
+                  fill: fill(i, x, y),
+                },
+                g
+              )
             );
-          return;
-        }
-        const inner = el(
-          "g",
-          { transform: `rotate(${s.ang} ${s.cx} ${s.cy})` },
+          }
+        return { g, a };
+      }
+      const frame = (p, x, y, w, h) =>
+        el(
+          "rect",
+          {
+            x: x - 5,
+            y: y - 5,
+            width: w + 8.5,
+            height: h + 8.5,
+            rx: 7,
+            fill: "#fff",
+            stroke: K.line,
+          },
+          p
+        );
+      function arrow(p, x1, y1, x2, y2, c, w) {
+        const g = el("g", null, p),
+          a = Math.atan2(y2 - y1, x2 - x1);
+        el(
+          "line",
+          {
+            x1,
+            y1,
+            x2: x2 - 8 * Math.cos(a),
+            y2: y2 - 8 * Math.sin(a),
+            stroke: c,
+            "stroke-width": w || 2.5,
+            "stroke-linecap": "round",
+          },
           g
         );
-        const nx = Math.round(s.w / s.px),
-          ny = Math.round(s.h / s.px);
-        for (let j = 0; j < ny; j++)
-          for (let i = 0; i < nx; i++) {
-            const u = (i - nx / 2) * s.px,
-              v = (j - ny / 2) * s.px;
-            const [wx, wy] = toWorld(s, u + s.px / 2, v + s.px / 2);
+        el(
+          "path",
+          {
+            d: "M0,0 L-11,-6 L-11,6Z",
+            fill: c,
+            transform: `translate(${x2} ${y2}) rotate(${(a * 180) / Math.PI})`,
+          },
+          g
+        );
+        return g;
+      }
+      const badge = (p, x, y, r, bg, d, fg) => {
+        const g = el("g", null, p);
+        el("circle", { cx: x, cy: y, r, fill: bg }, g);
+        icon(g, d, x, y, r * 1.3, fg);
+        return g;
+      };
+      const pts = (list) =>
+        "M" +
+        list.map((q) => q[0].toFixed(1) + "," + q[1].toFixed(1)).join(" L");
+      const ON = { opacity: 1 },
+        B = {};
+
+      /* ---------- 3. harmonization ---------- */
+      B.harmonization = (svg) => {
+        const tl = gsap.timeline(),
+          CS = 30,
+          GC = 8,
+          GR = 6,
+          W = GC * CS,
+          H = GR * CS,
+          Y0 = 80,
+          CX = [170, 480, 790];
+        const CAT = ["#e9c46a", "#2a9d8f", "#e76f51"],
+          rot = (x, y, cx, cy, a) => {
+            const c = Math.cos(a),
+              s = Math.sin(a);
+            return [
+              cx + (x - cx) * c - (y - cy) * s,
+              cy + (x - cx) * s + (y - cy) * c,
+            ];
+          };
+        const P = CX.map((cx, k) => {
+          const x0 = cx - W / 2,
+            cy = Y0 + H / 2;
+          const cp = el("clipPath", { id: "hz" + k }, svg);
+          el("rect", { x: x0, y: Y0, width: W, height: H }, cp);
+          const fr = el(
+            "rect",
+            {
+              x: x0 - 5,
+              y: Y0 - 5,
+              width: W + 10,
+              height: H + 10,
+              rx: 7,
+              fill: "#fff",
+              stroke: K.line,
+            },
+            svg
+          );
+          return {
+            cx,
+            cy,
+            x0,
+            fr,
+            clip: el("g", { "clip-path": `url(#hz${k})` }, svg),
+          };
+        });
+        const cat = (lx, ly, p) => {
+          const u = (lx - p.x0) / W,
+            v = (ly - Y0) / H;
+          return u + 0.35 * v < 0.4
+            ? 2
+            : (u - 0.68) ** 2 + (v - 0.45) ** 2 * 1.6 < 0.06
+            ? 1
+            : 0;
+        };
+        const a0 = (12 * Math.PI) / 180,
+          sp = 14,
+          p0 = P[0],
+          src0 = el(
+            "g",
+            { transform: `rotate(12 ${p0.cx} ${p0.cy})` },
+            p0.clip
+          );
+        for (let y = Y0 - 60; y < Y0 + H + 60; y += sp)
+          for (let x = p0.x0 - 60; x < p0.x0 + W + 60; x += sp)
             el(
               "rect",
               {
-                x: s.cx + u,
-                y: s.cy + v,
-                width: s.px,
-                height: s.px,
-                fill: colour(s, valueAt(s, wx, wy)),
-                stroke: WHITE,
-                "stroke-width": s.px > 20 ? 1.5 : 0.8,
+                x,
+                y,
+                width: sp - 0.6,
+                height: sp - 0.6,
+                fill: CAT[cat(x + sp / 2, y + sp / 2, p0)],
               },
-              inner
+              src0
             );
+        const val = (lx, ly, p) => {
+          const u = (lx - p.x0) / W,
+            v = (ly - Y0) / H;
+          return Math.max(
+            0,
+            Math.min(
+              1,
+              0.5 + 0.5 * Math.sin(u * 3.4 + 0.3) * Math.cos(v * 2.6 - 0.4)
+            )
+          );
+        };
+        const BR = ["#f3e6cc", "#6e3f17"],
+          a1 = (-9 * Math.PI) / 180,
+          sq = 44,
+          p1 = P[1],
+          src1 = el(
+            "g",
+            { transform: `rotate(-9 ${p1.cx} ${p1.cy})` },
+            p1.clip
+          );
+        for (let y = Y0 - 70; y < Y0 + H + 70; y += sq)
+          for (let x = p1.x0 - 70; x < p1.x0 + W + 70; x += sq)
+            el(
+              "rect",
+              {
+                x,
+                y,
+                width: sq - 1,
+                height: sq - 1,
+                fill: mix(
+                  BR[0],
+                  BR[1],
+                  Math.round(val(x + sq / 2, y + sq / 2, p1) * 4) / 4
+                ),
+              },
+              src1
+            );
+        // vectors: two features of one category, burnt to one value
+        const p2 = P[2],
+          V = [
+            [
+              [10, 150],
+              [90, 95],
+              [150, 112],
+              [236, 28],
+            ],
+            [
+              [66, 4],
+              [98, 88],
+              [122, 176],
+            ],
+          ].map((l) => l.map(([x, y]) => [p2.x0 + x, Y0 + y]));
+        const src2 = el("g", null, p2.clip);
+        V.forEach((l) =>
+          el(
+            "path",
+            {
+              d: pts(l),
+              fill: "none",
+              stroke: K.blue,
+              "stroke-width": 3.5,
+              "stroke-linecap": "round",
+              "stroke-linejoin": "round",
+            },
+            src2
+          )
+        );
+        const hit = (l, x, y) => {
+          for (let k = 0; k < l.length - 1; k++) {
+            const [ax, ay] = l[k],
+              [bx, by] = l[k + 1],
+              n = Math.ceil(Math.hypot(bx - ax, by - ay) / 2);
+            for (let j = 0; j <= n; j++) {
+              const px = ax + ((bx - ax) * j) / n,
+                py = ay + ((by - ay) * j) / n;
+              if (px >= x && px < x + CS && py >= y && py < y + CS) return true;
+            }
           }
+          return false;
+        };
+        const res = P.map((p, k) => {
+          const g = el("g", { transform: "matrix(1 0 0 1 0 0)" }, svg),
+            a = [];
+          for (let j = 0; j < GR; j++)
+            for (let i = 0; i < GC; i++) {
+              const x = p.x0 + i * CS,
+                y = Y0 + j * CS,
+                cx = x + CS / 2,
+                cy = y + CS / 2;
+              let f;
+              if (k === 0) {
+                const [lx, ly] = rot(cx, cy, p.cx, p.cy, -a0),
+                  sx =
+                    Math.floor((lx - (p.x0 - 60)) / sp) * sp +
+                    (p.x0 - 60) +
+                    sp / 2,
+                  sy =
+                    Math.floor((ly - (Y0 - 60)) / sp) * sp + (Y0 - 60) + sp / 2;
+                f = CAT[cat(sx, sy, p)];
+              } else if (k === 1) {
+                const [lx, ly] = rot(cx, cy, p.cx, p.cy, -a1);
+                f = mix(BR[0], BR[1], val(lx, ly, p));
+              } else
+                f = hit(V[0], x, y) || hit(V[1], x, y) ? K.blue : "#e6ecfb";
+              a.push(
+                el(
+                  "rect",
+                  {
+                    x: x + 0.5,
+                    y: y + 0.5,
+                    width: CS - 1,
+                    height: CS - 1,
+                    fill: f,
+                    opacity: 0,
+                  },
+                  g
+                )
+              );
+            }
+          return { g, a };
+        });
+        const grids = P.map((p) => {
+          const g = el("g", { opacity: 0 }, svg);
+          for (let i = 0; i <= GC; i++)
+            el(
+              "line",
+              {
+                x1: p.x0 + i * CS,
+                y1: Y0,
+                x2: p.x0 + i * CS,
+                y2: Y0 + H,
+                stroke: K.ink,
+                "stroke-width": 1.2,
+              },
+              g
+            );
+          for (let j = 0; j <= GR; j++)
+            el(
+              "line",
+              {
+                x1: p.x0,
+                y1: Y0 + j * CS,
+                x2: p.x0 + W,
+                y2: Y0 + j * CS,
+                stroke: K.ink,
+                "stroke-width": 1.2,
+              },
+              g
+            );
+          for (let j = 0; j < GR; j++)
+            for (let i = 0; i < GC; i++)
+              el(
+                "circle",
+                {
+                  cx: p.x0 + i * CS + CS / 2,
+                  cy: Y0 + j * CS + CS / 2,
+                  r: 2.4,
+                  fill: K.ink,
+                },
+                g
+              );
+          return g;
+        });
+        const LG = P.map(() => el("g", { opacity: 0 }, svg)),
+          ly = Y0 + H + 30;
+        CAT.forEach((c, i) =>
+          el(
+            "rect",
+            {
+              x: P[0].cx - 48 + i * 34,
+              y: ly,
+              width: 26,
+              height: 18,
+              rx: 3,
+              fill: c,
+            },
+            LG[0]
+          )
+        );
+        const gd = el("linearGradient", { id: "hzg" }, svg);
+        el("stop", { offset: 0, "stop-color": BR[0] }, gd);
+        el("stop", { offset: 1, "stop-color": BR[1] }, gd);
         el(
           "rect",
           {
-            x: s.cx - (nx * s.px) / 2,
-            y: s.cy - (ny * s.px) / 2,
-            width: nx * s.px,
-            height: ny * s.px,
-            fill: "none",
-            stroke: INK,
+            x: P[1].cx - 60,
+            y: ly,
+            width: 120,
+            height: 18,
+            rx: 3,
+            fill: "url(#hzg)",
+          },
+          LG[1]
+        );
+        el(
+          "rect",
+          {
+            x: P[2].cx - 31,
+            y: ly,
+            width: 26,
+            height: 18,
+            rx: 3,
+            fill: "#e6ecfb",
+            stroke: K.line,
+          },
+          LG[2]
+        );
+        el(
+          "rect",
+          { x: P[2].cx + 5, y: ly, width: 26, height: 18, rx: 3, fill: K.blue },
+          LG[2]
+        );
+        const pin = el("g", { opacity: 0 }, svg);
+        tl.from(
+          [src0, src1, src2],
+          { opacity: 0, duration: 0.6, stagger: 0.25 },
+          0.2
+        );
+        tl.fromTo(
+          grids,
+          { opacity: 0, y: -50 },
+          { opacity: 1, y: 0, duration: 0.8, ease: "bounce.out" },
+          1.5
+        );
+        const fill = (k, t) => {
+          tl.to(
+            res[k].a,
+            {
+              opacity: 1,
+              duration: 0.25,
+              stagger: { each: 0.012, from: "start" },
+            },
+            t
+          )
+            .to(LG[k], { opacity: 1, duration: 0.4 }, t + 0.5)
+            .to(
+              k === 2 ? src2 : [src0, src1][k],
+              { opacity: 0.08, duration: 0.6 },
+              t + 0.4
+            );
+        };
+        fill(0, 3);
+        fill(1, 4.5);
+        fill(2, 6);
+        tl.to(
+          [...grids, ...LG, src0, src1, src2, ...P.map((p) => p.fr)],
+          { opacity: 0, duration: 0.5 },
+          7.6
+        );
+        const Ty = [440, 370, 300];
+        P.forEach((p, k) => {
+          const a = 0.6,
+            b = 0.28,
+            e = 480 - (a * p.cx - a * p.cy),
+            f = Ty[k] - (b * p.cx + b * p.cy);
+          tl.to(
+            res[k].g,
+            {
+              attr: { transform: `matrix(${a} ${b} ${-a} ${b} ${e} ${f})` },
+              duration: 1.1,
+              ease: "power2.inOut",
+            },
+            8 + k * 0.15
+          );
+        });
+        const cell = [2, 3],
+          cpos = (k) => {
+            const p = P[k],
+              x = p.x0 + cell[0] * CS + CS / 2,
+              y = Y0 + cell[1] * CS + CS / 2,
+              a = 0.6,
+              b = 0.28;
+            return [
+              a * x - a * y + 480 - (a * p.cx - a * p.cy),
+              b * x + b * y + Ty[k] - (b * p.cx + b * p.cy),
+            ];
+          };
+        const q = [0, 1, 2].map(cpos);
+        el(
+          "line",
+          {
+            x1: q[2][0],
+            y1: q[2][1] - 40,
+            x2: q[0][0],
+            y2: q[0][1] + 10,
+            stroke: K.ink,
             "stroke-width": 2.5,
           },
-          inner
+          pin
         );
-      });
-
-      // ---------------------------------------------------------------- the harmonized values
-      const burned = new Set();
-      for (const L of LINES)
-        for (let i = 1; i < L.length; i++) {
-          const [x1, y1] = L[i - 1],
-            [x2, y2] = L[i],
-            n = Math.ceil(Math.hypot(x2 - x1, y2 - y1) / 3);
-          for (let k = 0; k <= n; k++) {
-            const x = x1 + ((x2 - x1) * k) / n,
-              y = y1 + ((y2 - y1) * k) / n;
-            burned.add(
-              `${Math.floor((x - GX) / C)},${Math.floor((y - GY) / C)}`
-            );
-          }
-        }
-      const target = (s, cell) => {
-        if (s.kind === "cont") return ALT(altitude(cell.x, cell.y)); // bilinear: smooth between source pixels
-        if (s.kind === "vec")
-          return burned.has(`${cell.c},${cell.r}`) ? BLUE : "#e3e9f8";
-        const [u, v] = toSrc(s, cell.x, cell.y); // nearest neighbour: the source pixel under the centre
-        const [wx, wy] = toWorld(
-          s,
-          (Math.floor(u / s.px) + 0.5) * s.px,
-          (Math.floor(v / s.px) + 0.5) * s.px
+        q.forEach(([x, y]) =>
+          el(
+            "circle",
+            {
+              cx: x,
+              cy: y,
+              r: 5,
+              fill: "#fff",
+              stroke: K.ink,
+              "stroke-width": 2.5,
+            },
+            pin
+          )
         );
-        return CAT[category(wx, wy)];
+        tl.to(pin, { opacity: 1, duration: 0.5 }, 9.5).to(
+          {},
+          { duration: 1.4 },
+          10
+        );
+        return tl;
       };
-      // grid background, harmonized cells, grid lines, AOI outline (top)
-      el(
-        "rect",
-        {
-          x: GX,
-          y: GY,
-          width: GW,
-          height: GH,
-          fill: WHITE,
-          stroke: RULE,
-          "stroke-width": 1.5,
-        },
-        svg
+
+      window.__timelines = window.__timelines || {};
+      const svg = el(
+        "svg",
+        { viewBox: "0 0 960 540", width: 960, height: 540 },
+        document.getElementById("stage")
       );
-      svg.insertBefore(svg.lastChild, gSrc); // the grid sits under the sources
-      const gH = el("g", {}, svg);
-      SRC.forEach((s, k) => {
-        const g = el("g", { id: `h${k}` }, gH);
-        cells.forEach((cell, n) =>
-          el(
-            "rect",
-            {
-              class: `hc${k}`,
-              "data-o": cell.c,
-              x: GX + cell.c * C,
-              y: GY + cell.r * C,
-              width: C,
-              height: C,
-              fill: target(s, cell),
-              stroke: WHITE,
-              "stroke-width": 1,
-            },
-            g
-          )
-        );
-      });
-      const gGrid = el("g", { id: "gridlines" }, svg);
-      for (let i = 0; i <= COLS; i++)
-        el(
-          "line",
-          {
-            x1: GX + i * C,
-            y1: GY,
-            x2: GX + i * C,
-            y2: GY + GH,
-            stroke: INK,
-            "stroke-opacity": 0.35,
-            "stroke-width": 1,
-          },
-          gGrid
-        );
-      for (let j = 0; j <= ROWS; j++)
-        el(
-          "line",
-          {
-            x1: GX,
-            y1: GY + j * C,
-            x2: GX + GW,
-            y2: GY + j * C,
-            stroke: INK,
-            "stroke-opacity": 0.35,
-            "stroke-width": 1,
-          },
-          gGrid
-        );
-      el(
-        "polygon",
-        {
-          points: AOI.map((p) => p.join(",")).join(" "),
-          fill: "none",
-          stroke: INK,
-          "stroke-width": 3.5,
-          "stroke-linejoin": "round",
-        },
-        svg
-      );
-
-      // ---------------------------------------------------------------- the aligned stack (right)
-      const SX = 818,
-        SY = [395, 300, 205],
-        SS = 0.4;
-      const stack = SRC.map((s, k) => {
-        const g = el("g", { id: `st${k}` }, svg);
-        const iso = el(
-          "g",
-          {
-            transform: `translate(${SX} ${
-              SY[k]
-            }) scale(1 0.55) rotate(45) scale(${SS}) translate(${-GCX} ${-GCY})`,
-          },
-          g
-        );
-        el(
-          "rect",
-          {
-            x: GX,
-            y: GY,
-            width: GW,
-            height: GH,
-            fill: WHITE,
-            stroke: RULE,
-            "stroke-width": 3,
-          },
-          iso
-        );
-        cells.forEach((cell) =>
-          el(
-            "rect",
-            {
-              x: GX + cell.c * C,
-              y: GY + cell.r * C,
-              width: C,
-              height: C,
-              fill: target(s, cell),
-              stroke: WHITE,
-              "stroke-width": 1.5,
-            },
-            iso
-          )
-        );
-        el(
-          "polygon",
-          {
-            points: AOI.map((p) => p.join(",")).join(" "),
-            fill: "none",
-            stroke: INK,
-            "stroke-width": 6,
-            "stroke-linejoin": "round",
-          },
-          iso
-        );
-        return g;
-      });
-      // the stack's common corners: the layers are aligned
-      const gPins = el("g", { id: "pins" }, svg);
-      for (const [x, y] of [
-        [GX, GY],
-        [GX + GW, GY],
-        [GX + GW, GY + GH],
-        [GX, GY + GH],
-      ]) {
-        const a = Math.PI / 4,
-          dx = (x - GCX) * SS,
-          dy = (y - GCY) * SS;
-        const px = SX + dx * Math.cos(a) - dy * Math.sin(a),
-          py = (dx * Math.sin(a) + dy * Math.cos(a)) * 0.55;
-        el(
-          "line",
-          {
-            x1: px,
-            y1: SY[2] + py,
-            x2: px,
-            y2: SY[0] + py,
-            stroke: INK,
-            "stroke-width": 1.5,
-            "stroke-dasharray": "3 4",
-          },
-          gPins
-        );
-      }
-      svg.insertBefore(gPins, stack[0]);
-
-      // ---------------------------------------------------------------- initial state
-      // the transform attribute is tweened directly: world point p is drawn at t + s * p
-      const thumb = (k) => ({
-        attr: {
-          transform: `translate(${THUMB[k][0] - TS * GCX} ${
-            THUMB[k][1] - TS * GCY
-          }) scale(${TS})`,
-        },
-      });
-      const OVER = { attr: { transform: "translate(0 0) scale(1)" } };
-      SRC.forEach((_, k) => gsap.set(`#s${k}`, { ...thumb(k), opacity: 1 }));
-      gsap.set("#h0, #h1, #h2", { opacity: 1 });
-      gsap.set(".hc0, .hc1, .hc2", { opacity: 0 });
-      gsap.set("#st0, #st1, #st2, #pins", { opacity: 0 });
-      gsap.set("#st0, #st1, #st2", { y: -40 });
-
       const tl = gsap.timeline({ paused: true });
-      const T0 = 0.6,
-        STEP = 2.9;
-      SRC.forEach((s, k) => {
-        const t = T0 + k * STEP;
-        // the source moves over the grid, where it lies in its own geometry
-        tl.to(`#s${k}`, { ...OVER, duration: 0.8, ease: "power2.inOut" }, t);
-        // the grid cells take their values, column by column, inside the AOI only
-        tl.to(`#s${k}`, { opacity: 0.3, duration: 0.3 }, t + 0.9);
-        tl.to(
-          `.hc${k}`,
-          {
-            opacity: 1,
-            duration: 0.12,
-            stagger: { each: 0.0075, from: "start" },
-          },
-          t + 1.1
-        );
-        tl.to(`#s${k}`, { opacity: 0, duration: 0.3 }, t + 1.9);
-        // the result joins the stack
-        tl.to(
-          `#st${k}`,
-          { opacity: 1, y: 0, duration: 0.45, ease: "power2.out" },
-          t + 2.1
-        );
-        tl.to(`.hc${k}`, { opacity: 0, duration: 0.3 }, t + 2.25);
-      });
-      tl.to("#pins", { opacity: 1, duration: 0.4 }, T0 + 2 * STEP + 2.6);
-      // back to the start
-      const RS = 10.0,
-        RD = 0.5;
-      tl.to("#st0, #st1, #st2, #pins", { opacity: 0, duration: RD }, RS);
-      SRC.forEach((_, k) => {
-        tl.set(`#s${k}`, thumb(k), RS);
-        tl.to(`#s${k}`, { opacity: 1, duration: RD }, RS + 0.1);
-      });
-      tl.set("#st0, #st1, #st2", { y: -40 }, RS + RD);
-      tl.set({}, {}, 11);
+      tl.add(B.harmonization(svg), 0);
+      tl.set({}, {}, 11.5);
       window.__timelines["main"] = tl;
     </script>
   </body>
