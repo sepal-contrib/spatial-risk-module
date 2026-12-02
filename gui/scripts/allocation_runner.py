@@ -34,9 +34,25 @@ def _family(model_key) -> str:
 
 _JNR_CAVEAT = (
     "This table's rates are the deforestation observed in the prediction's own "
-    "period (the app applies the JNR benchmark without a model-period rate table). "
-    "Override it if you have a calibration/historical table."
+    "period, not the JNR model's training-period rates (the prediction was made "
+    "before the app applied them). Re-run inference, or override it if you have a "
+    "calibration/historical table."
 )
+
+
+def _jnr_caveat(project, pred, table) -> Optional[str]:
+    """The caveat unless *table* carries model-period rates.
+
+    A run on the training dataset has them by construction. Any other run got
+    them merged in by ``defrate_per_class(deforate_model=...)``, which suffixes
+    the model table's count columns with ``_mod``.
+    """
+    model = (getattr(project, "models", None) or {}).get(pred.model_key)
+    if getattr(model, "dataset_name", None) == pred.dataset_name:
+        return None
+    with open(table) as f:
+        header = f.readline().strip().split(",")
+    return None if "nfor_mod" in header else _JNR_CAVEAT
 
 
 class AllocationResolveError(ValueError):
@@ -154,7 +170,11 @@ def resolve_defrate_table(
 
     persisted = getattr(pred, "defrate_path", None)
     if persisted and Path(persisted).exists():
-        caveat = _JNR_CAVEAT if _family(pred.model_key) == _JNR_FAMILY else None
+        caveat = (
+            _jnr_caveat(project, pred, persisted)
+            if _family(pred.model_key) == _JNR_FAMILY
+            else None
+        )
         return DefrateSource(
             path=Path(persisted), provenance="persisted", caveat=caveat
         )

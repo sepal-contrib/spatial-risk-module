@@ -543,7 +543,11 @@ def defrate_per_class(
 
     # Relative model rate: from a model-period CSV, or fall back to observed
     if deforate_model is not None:
-        df_mod = pd.read_csv(str(deforate_model))
+        # Base columns only: a model table that was itself merged (evaluation
+        # feeds a prediction's table back in) already has the *_mod columns.
+        df_mod = pd.read_csv(str(deforate_model))[
+            ["cat", "nfor", "ndefor", "rate_obs", "rate_mod"]
+        ]
         df = df.merge(right=df_mod, on="cat", how="left", suffixes=(None, "_mod"))
     else:
         df["rate_mod"] = df["ndefor"] / df["nfor"]

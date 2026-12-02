@@ -2967,3 +2967,87 @@ def test_figures_card_says_when_the_scatter_is_thinned(tmp_path):
     rc, _ = _render_figures_tab(record=record)
     assert not [x for x in _html_texts(rc) if x.endswith("points")]
     rc.close()
+
+
+def _write_tif(path, arr, dtype):
+    with rasterio.open(
+        path,
+        "w",
+        driver="GTiff",
+        height=arr.shape[0],
+        width=arr.shape[1],
+        count=1,
+        dtype=dtype,
+        crs="EPSG:3857",
+        transform=from_origin(0, arr.shape[0] * 30, 30, 30),
+    ) as dst:
+        dst.write(arr.astype(dtype), 1)
+
+
+def _jnr_scores(tmp_path, east_subj_id):
+    """Score a 2-class x 2-district JNR map whose east district has *east_subj_id*."""
+    from spatialrisk.rmj import deforrate
+
+    tmp_path.mkdir()
+    rng = np.random.default_rng(0)
+    h, w = 60, 60
+    forest = np.ones((h, w), np.uint8)
+    cls = np.where(np.arange(w) % 20 < 10, 1, 2)[None, :].repeat(h, 0)
+    subj = np.where(np.arange(w) < 30, 1, east_subj_id)[None, :].repeat(h, 0)
+    # Class 2 loses far more forest than class 1, and the east district more
+    # than the west, so the class rates are what the map has to get right.
+    p = np.where(cls == 2, 0.3, 0.02) * np.where(subj == 1, 1.0, 2.0)
+    defor = (rng.random((h, w)) < p).astype(np.uint8)
+    vuln = cls * 1000 + subj
+    paths = {n: tmp_path / f"{n}.tif" for n in ("forest", "defor", "vuln")}
+    _write_tif(paths["forest"], forest, "uint8")
+    _write_tif(paths["defor"], defor, "uint8")
+    _write_tif(paths["vuln"], vuln, "uint16")
+    # The JNR prediction's own table, as JNRBenchmarkModel.apply writes it.
+    own_table = tmp_path / "defrate_cat_bm_validation.csv"
+    deforrate.defrate_per_class(
+        defor_file=paths["defor"],
+        forest_file=paths["forest"],
+        vulnerability_file=paths["vuln"],
+        time_interval=5,
+        tab_file_defrate=own_table,
+    )
+    pred = types.SimpleNamespace(
+        model_key="jnr_bm",
+        window=None,
+        name=None,
+        dataset_name="validation",
+        path=paths["vuln"],
+        defrate_path=own_table,
+        metrics={},
+        storage_key=lambda: "jnr_bm__validation",
+    )
+    project = types.SimpleNamespace(
+        folders=types.SimpleNamespace(project_folder=tmp_path)
+    )
+    (row,) = ev._evaluate_one_against_truth(
+        project,
+        pred,
+        defor_file=paths["defor"],
+        forest_file=paths["forest"],
+        time_interval=5,
+        truth_tag="truth",
+        csizes=(10,),
+    )
+    return {k: row[k] for k in ("RMSE", "wRMSE", "MedAE", "R2")}
+
+
+def test_jnr_scores_do_not_depend_on_district_numbering(tmp_path):
+    """JNR pixel codes are class*1000 + district id: labels, not a risk scale.
+
+    The moving-window formula read them as a smooth score, so renumbering one
+    district moved R2; scoring with the map's own per-class table must not.
+    """
+    assert _jnr_scores(tmp_path / "a", 2) == _jnr_scores(tmp_path / "b", 900)
+
+
+def test_jnr_without_its_rate_table_raises(tmp_path):
+    """No silent fallback to the moving-window scale for a JNR map."""
+    pred = types.SimpleNamespace(model_key="jnr_bm", defrate_path=tmp_path / "gone.csv")
+    with pytest.raises(ValueError, match="Re-run inference"):
+        ev._defrate_for(pred, riskmap_file=tmp_path / "vuln.tif")
