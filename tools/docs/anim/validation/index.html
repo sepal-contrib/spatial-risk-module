@@ -1,0 +1,483 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=960, height=540" />
+    <title>Validation on a coarse grid</title>
+    <script src="https://cdn.jsdelivr.net/npm/gsap@3.14.2/dist/gsap.min.js"></script>
+    <style>
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        width: 960px;
+        height: 540px;
+        overflow: hidden;
+        background: #f7f8f6;
+      }
+      #root {
+        position: relative;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: #f7f8f6;
+      }
+      #stage {
+        position: absolute;
+        inset: 0;
+      }
+      #stage svg {
+        display: block;
+        width: 960px;
+        height: 540px;
+      }
+    </style>
+  </head>
+  <body>
+    <div
+      id="root"
+      data-composition-id="main"
+      data-start="0"
+      data-duration="11"
+      data-width="960"
+      data-height="540"
+    >
+      <div id="stage"></div>
+    </div>
+    <script>
+      // Validation on a coarse grid (doc "Method and background" and "Evaluation > What is computed"):
+      // each risk class gets a rate that grows linearly with its value, scaled so that the
+      // predicted total equals the observed total. In each coarse cell, predicted = the sum of the
+      // rates of its forest pixels, observed = its pixels lost in the validation period. Cells with
+      // no forest are left out. The cells are compared on a predicted-vs-observed plot (1:1 line).
+      const INK = "#202124",
+        RULE = "#9aa0a6",
+        LINE = "#dadce0",
+        WHITE = "#ffffff",
+        CLEARED = "#e6e1d3",
+        EVENT = "#7b2cbf",
+        PRED = "#d62828",
+        RISK = ["#fde68a", "#fbbf24", "#f97316", "#d62828"]; // low -> high
+      const REL = [0.1, 0.4, 0.7, 1.0]; // relative rate: linear in the class value
+      const NS = "http://www.w3.org/2000/svg";
+      const el = (tag, attrs, parent) => {
+        const e = document.createElementNS(NS, tag);
+        for (const k in attrs) e.setAttribute(k, attrs[k]);
+        if (parent) parent.appendChild(e);
+        return e;
+      };
+      const svg = el(
+        "svg",
+        { viewBox: "0 0 960 540" },
+        document.getElementById("stage")
+      );
+      const rnd = (c, r, s) => {
+        const v = Math.sin(c * 127.1 + r * 311.7 + s * 74.7) * 43758.5453;
+        return v - Math.floor(v);
+      };
+
+      // ---------------------------------------------------------------- the fine risk map
+      const COLS = 24,
+        ROWS = 18,
+        C = 15,
+        K = 6,
+        MX = 50,
+        MY = 140; // coarse cell = K x K pixels
+      // non-forest: a cleared corner (one coarse cell has no forest at all) and a strip below
+      const cleared = (c, r) =>
+        (c >= 18 && r < 6) || (r >= 15 && c < 10) || (r >= 14 && c < 4);
+      // the risk: falls with the distance to the clearings
+      const riskClass = (c, r) => {
+        const d = Math.min(
+          Math.hypot(Math.max(0, 17.5 - c), Math.max(0, r - 5.5)),
+          Math.hypot(Math.max(0, c - 9.5), Math.max(0, 14.5 - r))
+        );
+        const v = d + 1.6 * (rnd(c, r, 5) - 0.5);
+        return v < 2 ? 3 : v < 4.5 ? 2 : v < 8 ? 1 : 0;
+      };
+      const px = [];
+      for (let r = 0; r < ROWS; r++)
+        for (let c = 0; c < COLS; c++) {
+          const f = !cleared(c, r),
+            k = f ? riskClass(c, r) : -1;
+          px.push({ c, r, f, k, ev: f && rnd(c, r, 7) < 0.42 * REL[k] });
+        }
+      const nObs = px.filter((p) => p.ev).length,
+        sumRel = px.filter((p) => p.f).reduce((a, p) => a + REL[p.k], 0);
+      const corr = nObs / sumRel; // predicted total = observed total
+      const gMap = el("g", { id: "map" }, svg);
+      el(
+        "rect",
+        {
+          x: MX - 3,
+          y: MY - 3,
+          width: COLS * C + 6,
+          height: ROWS * C + 6,
+          fill: WHITE,
+          stroke: RULE,
+          "stroke-width": 2,
+        },
+        gMap
+      );
+      for (const p of px)
+        el(
+          "rect",
+          {
+            x: MX + p.c * C + 0.5,
+            y: MY + p.r * C + 0.5,
+            width: C - 1,
+            height: C - 1,
+            fill: p.f ? RISK[p.k] : CLEARED,
+          },
+          gMap
+        );
+      const gEv = el("g", {}, svg);
+      px.filter((p) => p.ev).forEach((p, i) =>
+        el(
+          "rect",
+          {
+            class: "ev",
+            x: MX + p.c * C + 2.5,
+            y: MY + p.r * C + 2.5,
+            width: C - 5,
+            height: C - 5,
+            rx: 1.5,
+            fill: EVENT,
+          },
+          gEv
+        )
+      );
+
+      // ---------------------------------------------------------------- the coarse grid
+      const GC = COLS / K,
+        GR = ROWS / K,
+        S = K * C;
+      const cells = [];
+      for (let j = 0; j < GR; j++)
+        for (let i = 0; i < GC; i++) {
+          const inC = px.filter(
+            (p) => Math.floor(p.c / K) === i && Math.floor(p.r / K) === j
+          );
+          const forest = inC.filter((p) => p.f);
+          cells.push({
+            i,
+            j,
+            forest: forest.length,
+            pred: forest.reduce((a, p) => a + REL[p.k] * corr, 0),
+            obs: inC.filter((p) => p.ev).length,
+          });
+        }
+      const kept = cells.filter((q) => q.forest > 0);
+      const gGrid = el("g", { id: "grid" }, svg);
+      for (let i = 0; i <= GC; i++)
+        el(
+          "line",
+          {
+            x1: MX + i * S,
+            y1: MY,
+            x2: MX + i * S,
+            y2: MY + ROWS * C,
+            stroke: INK,
+            "stroke-width": 3.5,
+          },
+          gGrid
+        );
+      for (let j = 0; j <= GR; j++)
+        el(
+          "line",
+          {
+            x1: MX,
+            y1: MY + j * S,
+            x2: MX + COLS * C,
+            y2: MY + j * S,
+            stroke: INK,
+            "stroke-width": 3.5,
+          },
+          gGrid
+        );
+      // the cell with no forest is left out
+      const gOut = el("g", { id: "out" }, svg);
+      cells
+        .filter((q) => !q.forest)
+        .forEach((q) => {
+          const x = MX + q.i * S + S / 2,
+            y = MY + q.j * S + S / 2;
+          el(
+            "circle",
+            {
+              cx: x,
+              cy: y,
+              r: 18,
+              fill: "none",
+              stroke: INK,
+              "stroke-width": 4,
+            },
+            gOut
+          );
+          el(
+            "line",
+            {
+              x1: x - 13,
+              y1: y + 13,
+              x2: x + 13,
+              y2: y - 13,
+              stroke: INK,
+              "stroke-width": 4,
+            },
+            gOut
+          );
+        });
+
+      // ---------------------------------------------------------------- bars per cell, then the plot
+      const VMAX = Math.ceil(
+        Math.max(...kept.map((q) => Math.max(q.pred, q.obs))) * 1.1
+      );
+      const BH = 60,
+        BW = 16;
+      const AX = 575,
+        AY = 440,
+        AL = 320; // plot origin and axis length
+      const scale = (v) => (v / VMAX) * AL;
+      el(
+        "line",
+        {
+          x1: AX,
+          y1: AY,
+          x2: AX + AL + 10,
+          y2: AY,
+          stroke: INK,
+          "stroke-width": 3,
+        },
+        svg
+      );
+      el(
+        "line",
+        {
+          x1: AX,
+          y1: AY,
+          x2: AX,
+          y2: AY - AL - 10,
+          stroke: INK,
+          "stroke-width": 3,
+        },
+        svg
+      );
+      el(
+        "path",
+        {
+          d: `M${AX + AL + 10} ${AY - 8}L${AX + AL + 24} ${AY}L${
+            AX + AL + 10
+          } ${AY + 8}Z`,
+          fill: INK,
+        },
+        svg
+      );
+      el(
+        "path",
+        {
+          d: `M${AX - 8} ${AY - AL - 10}L${AX} ${AY - AL - 24}L${AX + 8} ${
+            AY - AL - 10
+          }Z`,
+          fill: INK,
+        },
+        svg
+      );
+      el(
+        "line",
+        {
+          x1: AX,
+          y1: AY,
+          x2: AX + AL,
+          y2: AY - AL,
+          stroke: RULE,
+          "stroke-width": 3,
+          "stroke-dasharray": "10 8",
+        },
+        svg
+      );
+      // axis keys: predicted (a red bar) along x, observed (a purple bar) along y
+      el(
+        "rect",
+        {
+          x: AX + AL / 2 - BW / 2,
+          y: AY + 16,
+          width: BW,
+          height: 30,
+          rx: 2,
+          fill: PRED,
+        },
+        svg
+      );
+      el(
+        "rect",
+        {
+          x: AX - 46,
+          y: AY - AL / 2 - 15,
+          width: BW,
+          height: 30,
+          rx: 2,
+          fill: EVENT,
+        },
+        svg
+      );
+      const gRes = el("g", { id: "res" }, svg),
+        gDots = el("g", {}, svg),
+        gBars = el("g", {}, svg);
+      kept.forEach((q, n) => {
+        const x = MX + q.i * S + S / 2,
+          base = MY + q.j * S + S / 2 + BH / 2;
+        const bg = el("g", { id: `bars${n}` }, gBars);
+        el(
+          "rect",
+          {
+            x: x - BW - 6,
+            y: base - BH - 6,
+            width: 2 * BW + 12,
+            height: BH + 10,
+            rx: 4,
+            fill: WHITE,
+            stroke: LINE,
+            "stroke-width": 1.5,
+          },
+          bg
+        );
+        el(
+          "rect",
+          {
+            class: "bp",
+            x: x - BW - 1,
+            y: base - (q.pred / VMAX) * BH,
+            width: BW,
+            height: (q.pred / VMAX) * BH,
+            fill: PRED,
+          },
+          bg
+        );
+        el(
+          "rect",
+          {
+            class: "bo",
+            x: x + 1,
+            y: base - (q.obs / VMAX) * BH,
+            width: BW,
+            height: (q.obs / VMAX) * BH,
+            fill: EVENT,
+          },
+          bg
+        );
+        el(
+          "circle",
+          {
+            id: `d${n}`,
+            cx: x,
+            cy: base - BH / 2,
+            r: 9,
+            fill: INK,
+            stroke: WHITE,
+            "stroke-width": 2.5,
+          },
+          gDots
+        );
+        // its distance to the 1:1 line: the error of the cell
+        const dx = AX + scale(q.pred),
+          dy = AY - scale(q.obs);
+        el(
+          "line",
+          {
+            x1: dx,
+            y1: dy,
+            x2: dx,
+            y2: AY - scale(q.pred),
+            stroke: EVENT,
+            "stroke-width": 3,
+          },
+          gRes
+        );
+        q.to = [dx, dy];
+      });
+
+      // ---------------------------------------------------------------- initial state
+      gsap.set(".ev", { opacity: 0 });
+      gsap.set("#grid, #out, #res", { opacity: 0 });
+      gsap.set("[id^=bars]", { opacity: 0 });
+      gsap.set(".bp, .bo", { scaleY: 0, transformOrigin: "50% 100%" });
+      gsap.set("[id^=d]", { opacity: 0 });
+
+      const tl = gsap.timeline({ paused: true });
+      // the events observed in the validation period
+      tl.to(
+        ".ev",
+        {
+          opacity: 1,
+          duration: 0.1,
+          stagger: { each: 0.9 / nObs, from: "random" },
+        },
+        0.5
+      );
+      // the coarse grid; the cell with no forest is left out
+      tl.to("#grid", { opacity: 1, duration: 0.4 }, 1.8);
+      tl.to("#out", { opacity: 1, duration: 0.3 }, 2.3);
+      // per cell: predicted and observed
+      tl.to("#map", { opacity: 0.35, duration: 0.4 }, 2.6);
+      tl.to(".ev", { opacity: 0.35, duration: 0.4 }, 2.6);
+      kept.forEach((q, n) => {
+        tl.to(`#bars${n}`, { opacity: 1, duration: 0.2 }, 2.9 + n * 0.06);
+        tl.to(
+          `#bars${n} .bp, #bars${n} .bo`,
+          { scaleY: 1, duration: 0.45, ease: "power2.out" },
+          3.0 + n * 0.06
+        );
+      });
+      // each cell becomes one point of the plot
+      kept.forEach((q, n) => {
+        const t = 4.6 + n * 0.16;
+        tl.to(
+          `#bars${n}`,
+          {
+            opacity: 0,
+            scale: 0.4,
+            transformOrigin: "50% 50%",
+            duration: 0.25,
+          },
+          t
+        );
+        tl.to(`#d${n}`, { opacity: 1, duration: 0.1 }, t);
+        tl.to(
+          `#d${n}`,
+          {
+            attr: { cx: q.to[0], cy: q.to[1] },
+            duration: 0.7,
+            ease: "power2.inOut",
+          },
+          t + 0.1
+        );
+      });
+      tl.to(
+        "#res",
+        { opacity: 1, duration: 0.4 },
+        4.6 + kept.length * 0.16 + 0.8
+      );
+      // back to the start
+      const RS = 9.9,
+        RD = 0.6;
+      tl.to("[id^=d], #res, #grid, #out", { opacity: 0, duration: RD }, RS);
+      tl.to(".ev", { opacity: 0, duration: RD }, RS);
+      tl.to("#map", { opacity: 1, duration: RD }, RS);
+      kept.forEach((q, n) => {
+        const el0 = document.getElementById(`d${n}`);
+        tl.set(
+          `#d${n}`,
+          { attr: { cx: el0.getAttribute("cx"), cy: el0.getAttribute("cy") } },
+          RS + RD
+        );
+        tl.set(`#bars${n}`, { scale: 1 }, RS + RD);
+        tl.set(`#bars${n} .bp, #bars${n} .bo`, { scaleY: 0 }, RS + RD);
+      });
+      tl.set({}, {}, 11);
+      window.__timelines["main"] = tl;
+    </script>
+  </body>
+</html>

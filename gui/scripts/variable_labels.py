@@ -12,6 +12,16 @@ def year_label(name: str, year: Optional[int]) -> str:
     return name if year is None else f"{name} ({year})"
 
 
+def raster_type_label(value):
+    """The translated name of a raster type (enum or str); anything else as-is."""
+    from gui.i18n import t
+
+    value = getattr(value, "value", value)
+    if value in ("categorical", "continuous"):
+        return t(f"common.raster_type.{value}")
+    return value
+
+
 def layer_label(project, key: Optional[str]) -> Optional[str]:
     """Label of the processed variable stored under ``key``.
 

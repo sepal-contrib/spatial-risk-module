@@ -103,7 +103,7 @@
       "bands_loading": "Lecture des bandes…",
       "bands_failed": "Impossible de lire les bandes : {error}",
       "custom_raster_type_label": "Type de raster",
-      "custom_raster_type_hint": "continu = valeurs mesurées (p. ex. altitude) ; catégoriel = classes ou masques 0/1.",
+      "custom_raster_type_hint": "Continu = valeurs mesurées (p. ex. altitude) ; Catégoriel = classes ou masques 0/1.",
       "ramp_label": "Dégradé de couleurs (du bas vers le haut)",
       "ramp_invert_label": "Inverser le dégradé",
       "ramp_default": "Par défaut",

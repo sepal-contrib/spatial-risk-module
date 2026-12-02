@@ -1,0 +1,548 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=960, height=540" />
+    <title>Datasets: one target and its features per period</title>
+    <script src="https://cdn.jsdelivr.net/npm/gsap@3.14.2/dist/gsap.min.js"></script>
+    <style>
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        width: 960px;
+        height: 540px;
+        overflow: hidden;
+        background: #f7f8f6;
+      }
+      #root {
+        position: relative;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: #f7f8f6;
+      }
+      #stage {
+        position: absolute;
+        inset: 0;
+      }
+      #stage svg {
+        display: block;
+        width: 960px;
+        height: 540px;
+      }
+    </style>
+  </head>
+  <body>
+    <div
+      id="root"
+      data-composition-id="main"
+      data-start="0"
+      data-duration="12.5"
+      data-width="960"
+      data-height="540"
+    >
+      <div id="stage"></div>
+    </div>
+    <script>
+      // A shelf of project layers by year; a first dataset names the 2001–2010 forest loss as its target and the 2001 forest, the 2001 forest edge, altitude and road distance as features; a second dataset names the 2010–2020 loss and the 2010 layers; a model trained on the first and applied to the second gives the risk map at 2010.
+      // Generated from the reviewed proposal page; edit here, then bash tools/docs/anim/build.sh dataset.
+      // Shared helpers (the same in every new composition): palette, cells, frames, arrows, badges.
+      const NS = "http://www.w3.org/2000/svg";
+      const el = (t, a, p) => {
+        const e = document.createElementNS(NS, t);
+        if (a) for (const k in a) e.setAttribute(k, a[k]);
+        if (p) p.appendChild(e);
+        return e;
+      };
+      const K = {
+        ink: "#202124",
+        muted: "#9aa0a6",
+        line: "#dadce0",
+        off: "#eef0ee",
+        white: "#ffffff",
+        forest: "#2e7d32",
+        cleared: "#e6e1d3",
+        event: "#7b2cbf",
+        train: "#1f6fd1",
+        green: "#5bb624",
+        greenInk: "#336f10",
+        nodata: "#d3d6db",
+        blue: "#1d4ed8",
+        risk: ["#fde68a", "#fbbf24", "#f97316", "#d62828"],
+      };
+      const ICONS = [
+        "M12,11.5A2.5,2.5 0 0,1 9.5,9A2.5,2.5 0 0,1 12,6.5A2.5,2.5 0 0,1 14.5,9A2.5,2.5 0 0,1 12,11.5M12,2A7,7 0 0,0 5,9C5,14.25 12,22 12,22C12,22 19,14.25 19,9A7,7 0 0,0 12,2Z",
+        "M12 0L3 7L4.63 8.27L12 14L19.36 8.27L21 7L12 0M19.37 10.73L12 16.47L4.62 10.74L3 12L12 19L21 12L19.37 10.73M19.37 15.73L12 21.47L4.62 15.74L3 17L12 24L21 17L19.37 15.73Z",
+        "M10,4V8H14V4H10M16,4V8H20V4H16M16,10V14H20V10H16M16,16V20H20V16H16M14,20V16H10V20H14M8,20V16H4V20H8M8,14V10H4V14H8M8,8V4H4V8H8M10,14H14V10H10V14M4,2H20A2,2 0 0,1 22,4V20A2,2 0 0,1 20,22H4C2.92,22 2,21.1 2,20V4A2,2 0 0,1 4,2Z",
+        "M17,14H19V17H22V19H19V22H17V19H14V17H17V14M11,16L2,9L11,2L20,9L11,16M11,18.54L12,17.75V18C12,18.71 12.12,19.39 12.35,20L11,21.07L2,14.07L3.62,12.81L11,18.54Z",
+        "M12,3C7.58,3 4,4.79 4,7C4,9.21 7.58,11 12,11C16.42,11 20,9.21 20,7C20,4.79 16.42,3 12,3M4,9V12C4,14.21 7.58,16 12,16C16.42,16 20,14.21 20,12V9C20,11.21 16.42,13 12,13C7.58,13 4,11.21 4,9M4,14V17C4,19.21 7.58,21 12,21C16.42,21 20,19.21 20,17V14C20,16.21 16.42,18 12,18C7.58,18 4,16.21 4,14Z",
+        "M7,11A3,3 0 0,1 10,14A3,3 0 0,1 7,17A3,3 0 0,1 4,14A3,3 0 0,1 7,11M11,3A3,3 0 0,1 14,6A3,3 0 0,1 11,9A3,3 0 0,1 8,6A3,3 0 0,1 11,3M16.6,14.6C18.25,14.6 19.6,15.94 19.6,17.6A3,3 0 0,1 16.6,20.6C14.94,20.6 13.6,19.25 13.6,17.6A3,3 0 0,1 16.6,14.6Z",
+        "M12,3L1,9L12,15L21,10.09V17H23V9M5,13.18V17.18L12,21L19,17.18V13.18L12,17L5,13.18Z",
+        "M15,19L9,16.89V5L15,7.11M20.5,3C20.44,3 20.39,3 20.34,3L15,5.1L9,3L3.36,4.9C3.15,4.97 3,5.15 3,5.38V20.5A0.5,0.5 0 0,0 3.5,21C3.55,21 3.61,21 3.66,20.97L9,18.9L15,21L20.64,19.1C20.85,19 21,18.85 21,18.62V3.5A0.5,0.5 0 0,0 20.5,3Z",
+        "M2,2H4V20H22V22H2V2M9,10A3,3 0 0,1 12,13A3,3 0 0,1 9,16A3,3 0 0,1 6,13A3,3 0 0,1 9,10M13,2A3,3 0 0,1 16,5A3,3 0 0,1 13,8A3,3 0 0,1 10,5A3,3 0 0,1 13,2M18,12A3,3 0 0,1 21,15A3,3 0 0,1 18,18A3,3 0 0,1 15,15A3,3 0 0,1 18,12Z",
+      ];
+      const PIE =
+        "M11,2V22C5.9,21.5 2,17.2 2,12C2,6.8 5.9,2.5 11,2M13,2V11H22C21.5,6.2 17.8,2.5 13,2M13,13V22C17.7,21.5 21.5,17.8 22,13H13Z";
+      const LOCK =
+        "M12,17A2,2 0 0,0 14,15C14,13.89 13.1,13 12,13A2,2 0 0,0 10,15A2,2 0 0,0 12,17M18,8A2,2 0 0,1 20,10V20A2,2 0 0,1 18,22H6A2,2 0 0,1 4,20V10C4,8.89 4.9,8 6,8H7V6A5,5 0 0,1 12,1A5,5 0 0,1 17,6V8H18M12,3A3,3 0 0,0 9,6V8H15V6A3,3 0 0,0 12,3Z";
+      const CHECK = "M21,7L9,19L3.5,13.5L4.91,12.09L9,16.17L19.59,5.59L21,7Z";
+      const rng = (seed) => {
+        let s = seed % 2147483647;
+        if (s <= 0) s += 2147483646;
+        return () => (s = (s * 16807) % 2147483647) / 2147483647;
+      };
+      const hex = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+      const mix = (a, b, t) => {
+        const A = hex(a),
+          B = hex(b);
+        return (
+          "#" +
+          A.map((v, i) =>
+            Math.round(v + (B[i] - v) * Math.max(0, Math.min(1, t)))
+              .toString(16)
+              .padStart(2, "0")
+          ).join("")
+        );
+      };
+      const icon = (p, d, x, y, size, fill) =>
+        el(
+          "path",
+          {
+            d,
+            fill,
+            transform: `translate(${x - size / 2} ${y - size / 2}) scale(${
+              size / 24
+            })`,
+          },
+          p
+        );
+      // distance (8-neighbour steps) from each mask cell to the nearest non-mask cell; 0 off the mask
+      function bfs(mask, C, R) {
+        const N = C * R,
+          d = new Array(N).fill(1e9),
+          q = [];
+        for (let i = 0; i < N; i++)
+          if (!mask[i]) {
+            d[i] = 0;
+            q.push(i);
+          }
+        for (let h = 0; h < q.length; h++) {
+          const i = q[h],
+            x = i % C,
+            y = (i / C) | 0;
+          for (let dy = -1; dy <= 1; dy++)
+            for (let dx = -1; dx <= 1; dx++) {
+              const X = x + dx,
+                Y = y + dy;
+              if (X < 0 || Y < 0 || X >= C || Y >= R) continue;
+              const j = Y * C + X;
+              if (d[j] > d[i] + 1) {
+                d[j] = d[i] + 1;
+                q.push(j);
+              }
+            }
+        }
+        return d.map((v) => (v > 99 ? 99 : v));
+      }
+      function land(C, R, seed, pEv = 0.62) {
+        const r = rng(seed * 7919 + 13),
+          N = C * R,
+          f = new Array(N).fill(1),
+          ph = r() * 6,
+          bx = C * (0.55 + 0.15 * r()),
+          by = R * (0.22 + 0.12 * r()),
+          br = Math.min(C, R) * 0.17;
+        for (let y = 0; y < R; y++)
+          for (let x = 0; x < C; x++) {
+            const i = y * C + x;
+            if (x < C * 0.16 + Math.sin(y * 0.9 + ph) * C * 0.07) f[i] = 0;
+            if ((x - bx) ** 2 + ((y - by) * 1.2) ** 2 < br * br) f[i] = 0;
+            const ly = R * 0.78 - (x / C) * R * 0.3;
+            if (x > C * 0.2 && Math.abs(y - ly) < 0.5) f[i] = 0;
+          }
+        const dist = bfs(f, C, R),
+          ev = f.map((v, i) =>
+            v && r() < pEv * Math.exp(-(dist[i] - 1) / 1.1) ? 1 : 0
+          );
+        return { C, R, N, f, dist, ev, r };
+      }
+      const riskOfDist = (d) => (d <= 1 ? 3 : d <= 2 ? 2 : d <= 4 ? 1 : 0);
+      function cells(p, x0, y0, C, R, s, fill, skip) {
+        const g = el("g", null, p),
+          a = [];
+        for (let y = 0; y < R; y++)
+          for (let x = 0; x < C; x++) {
+            const i = y * C + x;
+            if (skip && skip(i, x, y)) {
+              a.push(null);
+              continue;
+            }
+            a.push(
+              el(
+                "rect",
+                {
+                  x: x0 + x * s,
+                  y: y0 + y * s,
+                  width: s - 1.5,
+                  height: s - 1.5,
+                  rx: Math.min(3, s / 6),
+                  fill: fill(i, x, y),
+                },
+                g
+              )
+            );
+          }
+        return { g, a };
+      }
+      const frame = (p, x, y, w, h) =>
+        el(
+          "rect",
+          {
+            x: x - 5,
+            y: y - 5,
+            width: w + 8.5,
+            height: h + 8.5,
+            rx: 7,
+            fill: "#fff",
+            stroke: K.line,
+          },
+          p
+        );
+      function arrow(p, x1, y1, x2, y2, c, w) {
+        const g = el("g", null, p),
+          a = Math.atan2(y2 - y1, x2 - x1);
+        el(
+          "line",
+          {
+            x1,
+            y1,
+            x2: x2 - 8 * Math.cos(a),
+            y2: y2 - 8 * Math.sin(a),
+            stroke: c,
+            "stroke-width": w || 2.5,
+            "stroke-linecap": "round",
+          },
+          g
+        );
+        el(
+          "path",
+          {
+            d: "M0,0 L-11,-6 L-11,6Z",
+            fill: c,
+            transform: `translate(${x2} ${y2}) rotate(${(a * 180) / Math.PI})`,
+          },
+          g
+        );
+        return g;
+      }
+      const badge = (p, x, y, r, bg, d, fg) => {
+        const g = el("g", null, p);
+        el("circle", { cx: x, cy: y, r, fill: bg }, g);
+        icon(g, d, x, y, r * 1.3, fg);
+        return g;
+      };
+      const pts = (list) =>
+        "M" +
+        list.map((q) => q[0].toFixed(1) + "," + q[1].toFixed(1)).join(" L");
+      const ON = { opacity: 1 },
+        B = {};
+
+      /* ---------- 11. dataset ---------- */
+      B.dataset = (svg) => {
+        const tl = gsap.timeline(),
+          c = 8,
+          r = 6,
+          s = 8,
+          CW = c * s,
+          CH = r * s,
+          TH = [1.5, 3, 4.5],
+          COLX = [150, 290, 430],
+          ROWY = [78, 163, 248, 333, 418],
+          DX = 515,
+          DW = 430,
+          VAL = "#b48ee0";
+        const v = (i) => (i % c) + 0.5 * (r - 1 - ((i / c) | 0)),
+          fAt = (k, i) => v(i) >= TH[k];
+        ["2001", "2010", "2020"].forEach((t, k) => {
+          el(
+            "line",
+            {
+              x1: COLX[k],
+              y1: 56,
+              x2: COLX[k],
+              y2: 478,
+              stroke: K.line,
+              "stroke-dasharray": "4 5",
+            },
+            svg
+          );
+          const e = el(
+            "text",
+            {
+              x: COLX[k],
+              y: 44,
+              "text-anchor": "middle",
+              "font-size": 15,
+              "font-weight": 700,
+              "font-family": "sans-serif",
+              fill: K.ink,
+            },
+            svg
+          );
+          e.textContent = t;
+        });
+        const fills = {
+          loss: (k) => (i) =>
+            v(i) >= TH[k + 1] ? "#cfe3cf" : v(i) >= TH[k] ? K.event : "#e3e5e8",
+          forest: (k) => (i) => fAt(k, i) ? K.forest : K.cleared,
+          edge: (k) => (i) =>
+            fAt(k, i)
+              ? mix("#d7ecd8", "#123d16", (v(i) - TH[k]) / 4)
+              : "#ffffff",
+          alt: () => (i, x, y) =>
+            mix(
+              "#f3e7cf",
+              "#7a5a2b",
+              0.45 +
+                0.35 * Math.sin(x * 0.33) +
+                0.15 * Math.cos(y * 0.9 + x * 0.1)
+            ),
+          road: () => (i, x, y) => {
+            const d = Math.abs(y - Math.round(2.5 + 1.6 * Math.sin(x * 0.22)));
+            return d === 0
+              ? "#ffffff"
+              : mix("#dbe6fb", "#14306e", (d - 1) / 2.5);
+          },
+        };
+        const card = (x, y, cc, fill) => {
+          const g = el("g", null, svg);
+          frame(g, x, y, cc * s, CH);
+          cells(g, x, y, cc, r, s, fill);
+          return { g, b: [x - 5, y - 5, cc * s + 8.5, CH + 8.5] };
+        };
+        const WC = 43,
+          LX = COLX[0] - CW / 2;
+        const L = [0, 1].map((k) =>
+            card(
+              (COLX[k] + COLX[k + 1]) / 2 - CW / 2,
+              ROWY[0],
+              c,
+              fills.loss(k)
+            )
+          ),
+          F = [0, 1, 2].map((k) =>
+            card(COLX[k] - CW / 2, ROWY[1], c, fills.forest(k))
+          ),
+          E = [0, 1, 2].map((k) =>
+            card(COLX[k] - CW / 2, ROWY[2], c, fills.edge(k))
+          ),
+          A = card(LX, ROWY[3], WC, fills.alt()),
+          Rd = card(LX, ROWY[4], WC, fills.road());
+        // two datasets: one target slot (bullseye), four feature slots; they only point at layers
+        const box = (Y, col) => {
+          const g = el("g", { opacity: 0 }, svg);
+          el(
+            "rect",
+            {
+              x: DX,
+              y: Y,
+              width: DW,
+              height: 110,
+              rx: 12,
+              fill: "#fff",
+              stroke: col,
+              "stroke-width": 3,
+            },
+            g
+          );
+          el(
+            "circle",
+            {
+              cx: DX + 28,
+              cy: Y + 55,
+              r: 12,
+              fill: "none",
+              stroke: K.ink,
+              "stroke-width": 2.5,
+            },
+            g
+          );
+          el("circle", { cx: DX + 28, cy: Y + 55, r: 5, fill: K.ink }, g);
+          el(
+            "line",
+            {
+              x1: DX + 143,
+              y1: Y + 18,
+              x2: DX + 143,
+              y2: Y + 92,
+              stroke: K.line,
+              "stroke-width": 2,
+            },
+            g
+          );
+          const sl = [
+            [DX + 56, Y + 31],
+            ...[0, 1, 2, 3].map((j) => [DX + 161 + j * 66, Y + 31]),
+          ];
+          sl.forEach(([x, y]) =>
+            el(
+              "rect",
+              {
+                x: x - 5,
+                y: y - 5,
+                width: CW + 8.5,
+                height: CH + 8.5,
+                rx: 7,
+                fill: "none",
+                stroke: K.line,
+                "stroke-dasharray": "4 4",
+              },
+              g
+            )
+          );
+          badge(g, DX, Y, 14, col, ICONS[4], "#fff");
+          return { g, sl };
+        };
+        const DC = box(50, K.train),
+          DV = box(250, VAL);
+        const pick = (src, fill, slot, col, t, dim) => {
+          const ring = el(
+            "rect",
+            {
+              x: src.b[0] - 3,
+              y: src.b[1] - 3,
+              width: src.b[2] + 6,
+              height: src.b[3] + 6,
+              rx: 9,
+              fill: "none",
+              stroke: col,
+              "stroke-width": 3.5,
+              opacity: 0,
+            },
+            svg
+          );
+          const gh = el(
+            "rect",
+            { rx: 7, fill: "none", stroke: col, "stroke-width": 3, opacity: 0 },
+            svg
+          );
+          const chip = el("g", { opacity: 0 }, svg);
+          frame(chip, slot[0], slot[1], CW, CH);
+          cells(chip, slot[0], slot[1], c, r, s, fill);
+          tl.to(ring, { opacity: 1, duration: 0.2 }, t);
+          if (dim)
+            tl.to(
+              dim.map((d) => d.g),
+              { opacity: 0.25, duration: 0.3 },
+              t
+            );
+          tl.set(
+            gh,
+            {
+              opacity: 1,
+              attr: {
+                x: src.b[0],
+                y: src.b[1],
+                width: src.b[2],
+                height: src.b[3],
+              },
+            },
+            t + 0.15
+          )
+            .to(
+              gh,
+              {
+                attr: {
+                  x: slot[0] - 5,
+                  y: slot[1] - 5,
+                  width: CW + 8.5,
+                  height: CH + 8.5,
+                },
+                duration: 0.6,
+                ease: "power2.inOut",
+              },
+              t + 0.15
+            )
+            .to(chip, { opacity: 1, duration: 0.2 }, t + 0.65)
+            .to(gh, { opacity: 0, duration: 0.2 }, t + 0.75);
+          return ring;
+        };
+        tl.from(
+          [L, F, E, [A], [Rd]].map((row) => row.map((q) => q.g)),
+          { opacity: 0, duration: 0.4, stagger: 0.12 },
+          0.1
+        );
+        const run = (D, k, col, t0) => {
+          tl.to(D.g, { opacity: 1, duration: 0.4 }, t0);
+          const others = (a) => a.filter((q, j) => j !== k);
+          return [
+            pick(L[k], fills.loss(k), D.sl[0], col, t0 + 0.4),
+            pick(F[k], fills.forest(k), D.sl[1], col, t0 + 1.3, others(F)),
+            pick(E[k], fills.edge(k), D.sl[2], col, t0 + 1.8, others(E)),
+            pick(A, fills.alt(), D.sl[3], col, t0 + 2.3),
+            pick(Rd, fills.road(), D.sl[4], col, t0 + 2.8),
+          ];
+        };
+        const ringsC = run(DC, 0, K.train, 0.9);
+        tl.to(ringsC, { opacity: 0, duration: 0.3 }, 4.6).to(
+          [...F, ...E].map((q) => q.g),
+          { opacity: 1, duration: 0.3 },
+          4.6
+        );
+        const ringsV = run(DV, 1, VAL, 4.8);
+        tl.to(ringsV, { opacity: 0, duration: 0.3 }, 8.5).to(
+          [...F, ...E].map((q) => q.g),
+          { opacity: 1, duration: 0.3 },
+          8.5
+        );
+        // train on the first, predict on the second
+        const XC = DX + DW / 2,
+          a1 = arrow(svg, XC, 164, XC, 186, K.train),
+          a2 = arrow(svg, XC, 224, XC, 246, K.train),
+          a3 = arrow(svg, XC, 364, XC, 398, VAL),
+          cap = badge(svg, XC, 205, 16, K.train, ICONS[6], "#fff");
+        gsap.set([a1, a2, a3], { opacity: 0 });
+        gsap.set(cap, { scale: 0, transformOrigin: "50% 50%" });
+        const rs = 12,
+          RX = XC - (c * rs) / 2,
+          RY = 404,
+          rk = (i) => {
+            const d = v(i) - TH[1];
+            return d < 1 ? 3 : d < 2 ? 2 : d < 3.5 ? 1 : 0;
+          };
+        frame(svg, RX, RY, c * rs, r * rs);
+        const RM = cells(svg, RX, RY, c, r, rs, () => "#eceee9");
+        tl.to(a1, { opacity: 1, duration: 0.3 }, 8.8)
+          .to(cap, { scale: 1, duration: 0.35, ease: "back.out(2)" }, 9)
+          .to(a2, { opacity: 1, duration: 0.3 }, 9.3)
+          .to(a3, { opacity: 1, duration: 0.3 }, 9.6);
+        tl.to(
+          RM.a,
+          {
+            fill: (i) => (fAt(1, i) ? K.risk[rk(i)] : K.cleared),
+            duration: 0.3,
+            stagger: (i) => (fAt(1, i) ? (v(i) - TH[1]) * 0.1 : 0),
+          },
+          9.9
+        );
+        tl.to({}, { duration: 1.6 }, 10.9);
+        return tl;
+      };
+
+      window.__timelines = window.__timelines || {};
+      const svg = el(
+        "svg",
+        { viewBox: "0 0 960 540", width: 960, height: 540 },
+        document.getElementById("stage")
+      );
+      const tl = gsap.timeline({ paused: true });
+      tl.add(B.dataset(svg), 0);
+      tl.set({}, {}, 12.5);
+      window.__timelines["main"] = tl;
+    </script>
+  </body>
+</html>

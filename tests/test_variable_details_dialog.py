@@ -71,9 +71,9 @@ def test_ready_row_shows_its_output_and_the_stored_method():
     assert rows[t(K + "source_layer")] == "slope_2020"
     assert rows[t(K + "target_crs")] == "EPSG:32633"
     assert rows[t(K + "resolution")] == 30.0
-    assert rows[t(K + "resampling")] == "bilinear"
+    assert rows[t(K + "resampling")] == t(K + "resampling_method.bilinear")
     assert rows[t(K + "matches_grid")] is True
-    assert rows[t(K + "processing_steps")] == ["reprojected_matched"]
+    assert rows[t(K + "processing_steps")] == [t(K + "step.reprojected_matched")]
     assert rows[t(K + "file_path")] == "/x/out/slope.tif"
 
 
@@ -81,17 +81,21 @@ def test_output_without_a_stored_method_shows_the_rule_default():
     """Older outputs and rows not harmonized yet: the rule's pick, marked."""
     legacy = _rows(_project(_output(resampling=None)), CURRENT)
     assert legacy[t(K + "resampling")] == t(
-        K + "resampling_default", method="bilinear", raster_type="continuous"
+        K + "resampling_default",
+        method=t(K + "resampling_method.bilinear"),
+        raster_type="continuous",
     )
     never = _rows(_project(None, RasterType.categorical), PENDING)
     assert never[t(K + "resampling")] == t(
-        K + "resampling_default", method="nearest", raster_type="categorical"
+        K + "resampling_default",
+        method=t(K + "resampling_method.nearest"),
+        raster_type="categorical",
     )
     assert never[t(K + "matches_grid")] is None
     assert never[t(K + "file_path")] is None
     untyped = _rows(_project(None, None), PENDING)
     assert untyped[t(K + "resampling")] == t(
-        K + "resampling_default_untyped", method="nearest"
+        K + "resampling_default_untyped", method=t(K + "resampling_method.nearest")
     )
 
 
@@ -253,7 +257,10 @@ def test_derived_edge_shows_its_operation_source_and_year():
     assert rows[t(K + "operation")] == t("tiles.postprocess.op_label_edge")
     assert rows[t(K + "inputs")] == ["forest (2020)"]
     assert rows[t(K + "years")] == [2020]
-    assert rows[t(K + "processing_steps")] == ["reprojected_matched", "edge"]
+    assert rows[t(K + "processing_steps")] == [
+        t(K + "step.reprojected_matched"),
+        t("tiles.postprocess.op_label_edge"),
+    ]
     assert rows[t(K + "file_path")] == "/x/out/forest_edge_2020.tif"
 
 
@@ -327,7 +334,7 @@ def test_dialog_renders_the_rows_and_closes():
     try:
         assert rc.find(vw.Dialog).widget.v_model is True
         fields = {f.label: f.v_model for f in rc.find(vw.TextField).widgets}
-        assert fields[t(K + "resampling")] == "bilinear"
+        assert fields[t(K + "resampling")] == t(K + "resampling_method.bilinear")
         assert fields[t(K + "matches_grid")] == t("common.yes")
         # 7 fields + slope's 2 catalogue defaults (DEM source, slope unit)
         # + the display row
@@ -345,3 +352,14 @@ def test_dialog_renders_the_rows_and_closes():
         assert rc.find(vw.Dialog).widget.v_model is False
     finally:
         rc.close()
+
+
+def test_legacy_near_and_unknown_values_show_as_stored_or_mapped():
+    """GDAL's "near" reads as nearest; an unlisted method or step stays raw."""
+    from gui.widget.variable_details_dialog import _method_text, _steps_text
+
+    assert _method_text("near") == t(K + "resampling_method.nearest")
+    assert _method_text("cubic") == "cubic"
+    var = SimpleNamespace(processing_history=["rasterized", "custom_step"])
+    assert _steps_text(var) == [t(K + "step.rasterized"), "custom_step"]
+    assert _steps_text(SimpleNamespace(processing_history=[])) is None

@@ -14,6 +14,7 @@
     "new": "Novo",
     "yes": "Sim",
     "no": "Não",
+    "raster_type": { "categorical": "Categórico", "continuous": "Contínuo" },
     "_test_fmt": "olá {name}",
     "_test_one": "{n} item",
     "_test_other": "{n} itens"

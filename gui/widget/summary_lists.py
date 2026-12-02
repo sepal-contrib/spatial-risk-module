@@ -26,6 +26,7 @@ from gui.scripts.summary_helpers import (
     raw_variable_rows,
     sample_rows,
 )
+from gui.scripts.variable_labels import raster_type_label
 from gui.widget.product_table import ProductTable
 
 
@@ -67,7 +68,11 @@ def RawVariablesSummary(project):
                     ),
                 },
                 {"type": "chip", "value": str(r["data_type"]), "color": "primary"},
-                {"type": "text", "value": str(r["raster_type"]), "muted": True},
+                {
+                    "type": "text",
+                    "value": str(raster_type_label(r["raster_type"])),
+                    "muted": True,
+                },
                 {"type": "text", "value": str(r["year"]), "muted": True},
             ],
         }
@@ -105,7 +110,11 @@ def ProcessedVariablesSummary(project):
             "cells": [
                 {"type": "text", "value": str(r["name"])},
                 {"type": "chip", "value": str(r["source"])},
-                {"type": "text", "value": str(r["raster_type"]), "muted": True},
+                {
+                    "type": "text",
+                    "value": str(raster_type_label(r["raster_type"])),
+                    "muted": True,
+                },
                 {"type": "text", "value": str(r["year"]), "muted": True},
             ],
         }

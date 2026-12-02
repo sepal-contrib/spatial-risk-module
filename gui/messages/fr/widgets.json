@@ -100,6 +100,15 @@
       "grid_reason_raster_type": "Obsolète : le type de raster a changé depuis son harmonisation",
       "grid_reason_categories": "Obsolète : ses catégories manquent (harmonisée par une version antérieure)",
       "processing_steps": "Étapes de traitement",
+      "resampling_method": {
+        "nearest": "Plus proche voisin",
+        "bilinear": "Bilinéaire"
+      },
+      "step": {
+        "reprojected": "Reprojection",
+        "reprojected_matched": "Reprojection sur la grille de référence",
+        "rasterized": "Rastérisation"
+      },
       "operation": "Opération",
       "inputs": "Couches d'entrée",
       "years": "Années",

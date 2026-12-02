@@ -1250,7 +1250,7 @@ def Page():
         repo_url="https://github.com/sepal-contrib/spatial-risk-module",
         # no hosted docs yet — GitHub's rendered Sphinx index stands in (the
         # MapApp fallback of <repo>/blob/main/doc/en.rst does not exist here)
-        docs_url="https://github.com/sepal-contrib/spatial-risk-module/blob/main/docs/source/index.rst",
+        docs_url="https://docs.sepal.io/en/latest/modules/dwn/spatial_risk.html",
     )
 
 
