@@ -57,7 +57,7 @@ dependencies:
       # conda-forge only has 0.11.x; the app needs the 1.x API
       - localtileserver>=1.0
       # Upstream release; replaces the SerafiniJose/pysepal@spatial-risk fork pin.
-      - "pysepal==4.2.0"
+      - "pysepal==4.4.1"
       # Stock release. Tiles go over jupyter-server-proxy, not its comm bridge
       # (gui/scripts/tile_proxy.py). Pinned so envs that still carry the old
       # 0.4.0.dev fork get replaced.
