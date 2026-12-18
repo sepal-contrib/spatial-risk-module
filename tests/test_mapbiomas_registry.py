@@ -305,7 +305,7 @@ def test_class_codes_follow_the_region_legend():
 
 def test_label_overrides_name_real_classes_of_that_region():
     """An override for a class the region's legend lacks could never be shown."""
-    assert len(reg.LULC_LABEL_OVERRIDES) == 10
+    assert len(reg.LULC_LABEL_OVERRIDES) == 21
     assert ("openforest", "peru") in reg.LULC_LABEL_OVERRIDES
     for slug, region in reg.LULC_LABEL_OVERRIDES:
         assert reg.lulc_class_codes(region, slug), (slug, region)

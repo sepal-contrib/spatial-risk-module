@@ -297,6 +297,14 @@ def test_lulc_class_display_and_items():
     assert by_value["oilpalm"] == f"{t('vars.mapbiomas.class_oilpalm')} (35)"
     assert by_value["openforest"] == f"{t('vars.mapbiomas.class_openforest_peru')} (4)"
     assert by_value["lowlandfloodedgrassland"].startswith("\u00a0\u00a0\u00a0")
+    indent = "\u00a0\u00a0\u00a0"
+    assert by_value["andeanwetland"] == indent + "High Andean flooded grassland (82)"
+    brazil = {
+        i["value"]: i["text"]
+        for i in mapbiomas._lulc_class_items({"region": "brazil"})
+        if "value" in i
+    }
+    assert brazil["forestformation"] == "Forest formation (3)"
     assert mapbiomas._lulc_class_items({}) is None
     assert mapbiomas._lulc_class_items({"region": "chile"}) is None
 
