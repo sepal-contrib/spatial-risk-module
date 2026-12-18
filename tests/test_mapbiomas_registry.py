@@ -239,20 +239,76 @@ def test_group_codes_are_unique_single_letters_and_colours_are_hex():
 
 
 @pytest.mark.parametrize("region", reg.MAPBIOMAS_REGIONS)
-def test_every_observed_code_is_classified(region):
-    """Review focus 5: an unmapped code would be masked silently in every layer."""
-    rec = reg.mapbiomas_asset(region, "lulc")
-    unknown = (
-        set(rec["observed_codes"])
-        - set(reg.LULC_CODE_TO_GROUP)
-        - set(reg.LULC_NODATA_CODES)
+def test_every_legend_code_is_a_classified_class(region):
+    """A legend code without a slug or a group could not be offered or remapped."""
+    legend = reg.LULC_LEGENDS[region]
+    codes = [code for code, _parent in legend]
+    assert len(set(codes)) == len(codes)
+    assert reg.mapbiomas_asset(region, "lulc")["legend_codes"] == tuple(codes)
+    for code, parent in legend:
+        assert code in reg.LULC_CLASSES and code in reg.LULC_CODE_TO_GROUP, code
+        if parent is not None:
+            assert codes.index(parent) < codes.index(code)
+            assert reg.LULC_CODE_TO_GROUP[parent] == reg.LULC_CODE_TO_GROUP[code]
+
+
+def test_class_table_slugs_and_colours():
+    """Slugs are unique letters-only names; colours are six hex digits."""
+    slugs = [slug for slug, _colour in reg.LULC_CLASSES.values()]
+    assert tuple(slugs) == reg.LULC_CLASS_SLUGS and len(set(slugs)) == len(slugs)
+    assert all(re.fullmatch(r"[a-z]+", s) for s in slugs)
+    assert all(re.fullmatch(r"[0-9a-f]{6}", c) for _s, c in reg.LULC_CLASSES.values())
+    assert reg.LULC_SLUG_TO_CODE["oilpalm"] == 35
+    assert reg.LULC_CLASSES[30] == ("mining", "9c0027")
+    assert reg.LULC_CLASSES[24] == ("urban", "d4271e")
+    used = {code for legend in reg.LULC_LEGENDS.values() for code, _p in legend}
+    assert used == set(reg.LULC_CLASSES)
+
+
+def test_banana_is_farming_and_the_new_values_are_known():
+    """Review focus 4: 74 was inferred as forest; the legends say banana."""
+    assert reg.LULC_CODE_TO_GROUP[74] == "farming"
+    assert [reg.LULC_CODE_TO_GROUP[c] for c in (51, 63, 52, 91, 92)] == [
+        "natural",
+        "natural",
+        "bare",
+        "bare",
+        "bare",
+    ]
+    assert not hasattr(reg, "LULC_INFERRED_CODES")
+
+
+def test_class_codes_follow_the_region_legend():
+    """A parent brings its descendants; a class outside the legend brings nothing."""
+    assert reg.lulc_class_codes("peru", "wetland") == (11, 51, 82)
+    assert reg.lulc_class_codes("amazon", "wetland") == (11,)
+    assert reg.lulc_class_codes("brazil", "agriculture") == (
+        18,
+        19,
+        39,
+        20,
+        40,
+        62,
+        41,
+        36,
+        46,
+        47,
+        35,
+        48,
     )
-    assert not unknown, f"{region}: add {sorted(unknown)} to LULC_CODE_GROUPS"
+    assert reg.lulc_class_codes("brazil", "perennialcrop") == (36, 46, 47, 35, 48)
+    assert reg.lulc_class_codes("peru", "oilpalm") == (35,)
+    assert reg.lulc_class_codes("brazil", "lowlandfloodedgrassland") == ()
+    assert reg.lulc_class_codes("peru", "nosuchclass") == ()
+    assert [reg.lulc_class_depth("brazil", c) for c in (18, 19, 39)] == [0, 1, 2]
 
 
-def test_inferred_codes_are_classified():
-    """Inferred codes are classified."""
-    assert set(reg.LULC_INFERRED_CODES) <= set(reg.LULC_CODE_TO_GROUP)
+def test_label_overrides_name_real_classes_of_that_region():
+    """An override for a class the region's legend lacks could never be shown."""
+    assert len(reg.LULC_LABEL_OVERRIDES) == 10
+    assert ("openforest", "peru") in reg.LULC_LABEL_OVERRIDES
+    for slug, region in reg.LULC_LABEL_OVERRIDES:
+        assert reg.lulc_class_codes(region, slug), (slug, region)
 
 
 def test_mapbiomas_asset_returns_a_copy_with_class_tables():
