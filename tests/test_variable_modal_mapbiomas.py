@@ -96,3 +96,45 @@ def test_layers_without_aoi_hooks_keep_their_defaults(aoi):
         assert field.v_model == "30"
     finally:
         rc.close()
+
+
+def test_class_list_follows_the_region(aoi):
+    """The class select lists the chosen region's legend under group headers."""
+    aoi("ADMIN1", "PER_Cusco")
+    rc = _render()
+    try:
+        _select(rc, "vars.modal.predefined_variable_label").v_model = "mapbiomas_lulc"
+        _select(rc, "vars.modal.param_lulc_mode").v_model = "class"
+        items = _select(rc, "vars.modal.param_lulc_class").items
+        assert items[0] == {"header": t("vars.mapbiomas.group_forest")}
+        values = [i["value"] for i in items if "value" in i]
+        assert "oilpalm" in values and "mining" in values and "urban" in values
+        assert "soybean" not in values  # not in the Peru legend
+        _select(rc, "vars.modal.param_mapbiomas_region").v_model = "brazil"
+        values = [
+            i["value"]
+            for i in _select(rc, "vars.modal.param_lulc_class").items
+            if "value" in i
+        ]
+        assert "soybean" in values and "fogoasis" not in values
+    finally:
+        rc.close()
+
+
+def test_editing_a_layer_saved_before_the_class_output(aoi):
+    """Review focus 3: stored params without lulc_class open in the mask mode."""
+    aoi("ADMIN1", "PER_Cusco")
+    rc = _render(
+        {
+            "source": "predefined",
+            "predefined_key": "mapbiomas_lulc",
+            "params": {"region": "peru", "mode": "mask", "groups": ["forest"]},
+            "year": 2020,
+        }
+    )
+    try:
+        assert _select(rc, "vars.modal.param_lulc_mode").v_model == "mask"
+        labels = [s.label for s in rc.find(vw.Select).widgets]
+        assert t("vars.modal.param_lulc_class") not in labels
+    finally:
+        rc.close()
