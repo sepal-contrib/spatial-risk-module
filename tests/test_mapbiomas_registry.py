@@ -2,7 +2,7 @@
 
 The registry is pure data (no ``ee``), so these tests run without Earth Engine.
 The VERIFIED table pins the facts probed read-only on 2026-10-09 and re-verified
-on 2026-11-24; when MapBiomas publishes a new collection, update the registry
+on 2026-12-18; when MapBiomas publishes a new collection, update the registry
 record and this table together.
 """
 
@@ -24,19 +24,19 @@ VERIFIED = {
         (1985, 2025),
     ),
     ("amazon", "lulc"): (
-        "amazon/lulc/collection6/mapbiomas_collection60_integration_v1",
+        "amazon/lulc/collection7/mapbiomas_amazon_collection7_coverage_v1",
         "classification_{year}",
-        (1985, 2023),
+        (1985, 2025),
     ),
     ("bolivia", "lulc"): (
-        "bolivia/lulc/collection3/mapbiomas_bolivia_collection3_integration_v1",
+        "bolivia/lulc/collection4/mapbiomas_bolivia_collection4_coverage_v1",
         "classification_{year}",
-        (1985, 2024),
+        (1985, 2025),
     ),
     ("colombia", "lulc"): (
-        "colombia/collection2/mapbiomas_colombia_collection2_integration_v1",
+        "colombia/lulc/collection3/mapbiomas_colombia_collection3_coverage_v2",
         "classification_{year}",
-        (1985, 2023),
+        (1985, 2024),
     ),
     ("ecuador", "lulc"): (
         "ecuador/lulc/collection4/mapbiomas_ecuador_collection4_coverage_v1",
@@ -49,14 +49,14 @@ VERIFIED = {
         (1985, 2025),
     ),
     ("peru", "lulc"): (
-        "peru/collection3/mapbiomas_peru_collection3_integration_v1",
+        "peru/collection4/mapbiomas_peru_collection4_coverage_v1",
         "classification_{year}",
-        (1985, 2024),
+        (1985, 2025),
     ),
     ("venezuela", "lulc"): (
-        "venezuela/collection2/mapbiomas_venezuela_collection2_integration_v1",
+        "venezuela/lulc/collection4/mapbiomas_venezuela_collection4_coverage_v1",
         "classification_{year}",
-        (1985, 2023),
+        (1985, 2025),
     ),
     ("brazil", "deforestation"): (
         "brazil/lulc/collection11/mapbiomas_brazil_collection11_deforestation_secondary_vegetation_v5",
@@ -64,9 +64,9 @@ VERIFIED = {
         (1987, 2025),
     ),
     ("bolivia", "deforestation"): (
-        "bolivia/lulc/collection3/mapbiomas_bolivia_collection3_deforestation_secondary_vegetation_v1",
+        "bolivia/lulc/collection4/mapbiomas_bolivia_collection4_deforestation_secondary_vegetation_v1",
         "classification_{year}",
-        (1985, 2024),
+        (1985, 2025),
     ),
     ("paraguay", "deforestation"): (
         "paraguay/lulc/collection3/mapbiomas_paraguay_collection3_deforestation_secondary_vegetation_v1",
@@ -74,9 +74,9 @@ VERIFIED = {
         (1985, 2025),
     ),
     ("peru", "deforestation"): (
-        "peru/collection3/mapbiomas_peru_collection3_deforestation_secondary_vegetation_v4",
+        "peru/collection4/mapbiomas_peru_collection4_deforestation_secondary_vegetation_v2",
         "classification_{year}",
-        (1999, 2024),
+        (1990, 2025),
     ),
     ("brazil", "fire"): (
         "brazil/fire/collection5_1/mapbiomas_fire_collection51_monthly_burned_v1",
@@ -89,9 +89,9 @@ VERIFIED = {
         (2000, 2025),
     ),
     ("paraguay", "fire"): (
-        "paraguay/fire/collection1/mapbiomas_paraguay_fire_collection1_monthly_burned_v1",
+        "paraguay/fire/collection2/mapbiomas_paraguay_fire_collection2_monthly_burned_v1",
         "burned_monthly_{year}",
-        (1999, 2024),
+        (1985, 2025),
     ),
     ("peru", "fire"): (
         "peru/fire/collection2/mapbiomas_peru_fire_collection2_monthly_burned_v1",
@@ -136,7 +136,7 @@ VERIFIED = {
 }
 
 VERIFIED_MONTHS = {
-    ("brazil", "fire_monitor"): (("2019-01", "2026-10"), "int"),
+    ("brazil", "fire_monitor"): (("2019-01", "2026-11"), "int"),
     ("brazil", "water_monthly"): (("1985-01", "2025-12"), "zero_padded"),
     ("bolivia", "water_monthly"): (("1985-01", "2025-12"), "zero_padded"),
 }
@@ -261,7 +261,7 @@ def test_mapbiomas_asset_returns_a_copy_with_class_tables():
     lulc["asset"] = "mutated"
     lulc["class_table"][3] = "mutated"
     again = reg.mapbiomas_asset("peru", "lulc")
-    assert again["asset"].endswith("integration_v1")
+    assert again["asset"].endswith("coverage_v1")
     assert again["class_table"][3] == "forest"
     assert again["region"] == "peru" and again["product"] == "lulc"
     assert again["nodata_codes"] == (0, 27)
@@ -310,10 +310,10 @@ def test_regions_for(name, regions):
 
 def test_year_list_and_month_available():
     """Year list and month available."""
-    assert reg.year_list("amazon", "lulc")[-1] == 2023
+    assert reg.year_list("amazon", "lulc")[-1] == 2025
     assert reg.year_list("brazil", "fire_monitor") == list(range(2019, 2027))
-    assert reg.month_available("brazil", "fire_monitor", 2026, 10)
-    assert not reg.month_available("brazil", "fire_monitor", 2026, 11)
+    assert reg.month_available("brazil", "fire_monitor", 2026, 11)
+    assert not reg.month_available("brazil", "fire_monitor", 2026, 12)
     assert not reg.month_available("brazil", "fire_monitor", 2018, 12)
     assert not reg.month_available("peru", "water_monthly", 2020, 3)
 

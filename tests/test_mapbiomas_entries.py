@@ -38,7 +38,7 @@ THEME_GROUP = {
     "logging_mapbiomas": "forest_change",
     "mapbiomas_water": "water",
 }
-LULC_PERU = ROOT + "peru/collection3/mapbiomas_peru_collection3_integration_v1"
+LULC_PERU = ROOT + "peru/collection4/mapbiomas_peru_collection4_coverage_v1"
 
 
 @pytest.fixture
@@ -271,23 +271,23 @@ def test_lulc_years_follow_the_region():
     """Lulc years follow the region."""
     assert resolved_entry("mapbiomas_lulc", {})["years"] == list(range(1985, 2026))
     assert resolved_entry("mapbiomas_lulc", {"region": "amazon"})["years"] == list(
-        range(1985, 2024)
+        range(1985, 2026)
     )
 
 
 def test_lulc_validate_rejects_stale_year_after_region_switch():
     """Review focus 3: 2025 picked under brazil, then region switched to venezuela."""
     assert validate_entry("mapbiomas_lulc", {"region": "brazil"}, 2025) is None
-    assert validate_entry("mapbiomas_lulc", {"region": "venezuela"}, 2025) == (
+    assert validate_entry("mapbiomas_lulc", {"region": "colombia"}, 2025) == (
         "vars.mapbiomas.error_year",
-        {"region": t("vars.mapbiomas.region_venezuela"), "first": 1985, "last": 2023},
+        {"region": t("vars.mapbiomas.region_colombia"), "first": 1985, "last": 2024},
     )
 
 
 def test_lulc_builder_refuses_a_stale_year(fake_ee):
     """Lulc builder refuses a stale year."""
     with pytest.raises(ValueError, match="1985"):
-        mapbiomas._get_mapbiomas_lulc("AOI", 2025, region="venezuela")
+        mapbiomas._get_mapbiomas_lulc("AOI", 2025, region="colombia")
     assert fake_ee.calls == []
 
 
@@ -321,7 +321,7 @@ def test_defo_is_an_interval_entry_over_the_union_of_region_years():
     assert entry["temporal"] is False and "years" not in entry
     assert entry["interval_years"] == list(range(1986, 2027))
     assert mapbiomas.defo_interval_years("brazil") == list(range(1988, 2027))
-    assert mapbiomas.defo_interval_years("peru") == list(range(2000, 2026))
+    assert mapbiomas.defo_interval_years("peru") == list(range(1991, 2027))
     assert [s["key"] for s in param_specs("deforestation_mapbiomas")] == [
         "region",
         "vegetation",
@@ -410,7 +410,7 @@ def test_defo_builder_refuses_a_start_before_the_region_data(fake_ee):
     """Defo builder refuses a start before the region data."""
     with pytest.raises(ValueError):
         mapbiomas._get_deforestation_mapbiomas(
-            "AOI", region="peru", start_year=1999, end_year=2005
+            "AOI", region="peru", start_year=1990, end_year=2005
         )
     assert fake_ee.calls == []
 
@@ -421,11 +421,13 @@ def test_defo_builder_refuses_a_start_before_the_region_data(fake_ee):
         ("brazil", 1988, 2026, True),
         ("brazil", 1987, 2000, False),
         ("bolivia", 1986, 2025, True),
-        ("bolivia", 2010, 2026, False),
+        ("bolivia", 2010, 2026, True),
+        ("bolivia", 2010, 2027, False),
         ("paraguay", 1986, 2026, True),
         ("peru", 2000, 2025, True),
-        ("peru", 1999, 2005, False),  # review focus 2
-        ("peru", 2000, 2026, False),
+        ("peru", 1991, 2026, True),
+        ("peru", 1990, 2005, False),  # review focus 2
+        ("peru", 2000, 2027, False),
     ],
 )
 def test_defo_validate_checks_the_region_interval(region, start, end, ok):
@@ -587,30 +589,30 @@ def test_fire_offers_no_burn_severity():
 def test_burned_years():
     """Burned area years."""
     assert resolved_entry(BURNED, {"region": "paraguay"})["years"] == list(
-        range(1999, 2025)
+        range(1985, 2026)
     )
     monitor = {"source": "monitor"}
     assert resolved_entry(BURNED, monitor)["years"] == list(range(2019, 2026))
-    assert resolved_entry(BURNED, {**monitor, "period": "oct"})["years"] == list(
+    assert resolved_entry(BURNED, {**monitor, "period": "nov"})["years"] == list(
         range(2019, 2027)
     )
-    assert resolved_entry(BURNED, {**monitor, "period": "nov"})["years"] == list(
+    assert resolved_entry(BURNED, {**monitor, "period": "dec"})["years"] == list(
         range(2019, 2026)
     )
 
 
 def test_burned_validate_monitor_months():
-    """Review focus 2: 2026 annual is partial; Nov 2026 is not published yet."""
+    """Review focus 2: 2026 annual is partial; Dec 2026 is not published yet."""
     params = {"region": "brazil", "source": "monitor"}
-    assert validate_entry(BURNED, {**params, "period": "oct"}, 2026) is None
-    for period in ("nov", "year"):
+    assert validate_entry(BURNED, {**params, "period": "nov"}, 2026) is None
+    for period in ("dec", "year"):
         err = validate_entry(BURNED, {**params, "period": period}, 2026)
         assert err == (
             "vars.mapbiomas.error_period",
             {
                 "region": t("vars.mapbiomas.region_brazil"),
                 "first": "2019-01",
-                "last": "2026-10",
+                "last": "2026-11",
             },
         )
 
@@ -718,7 +720,7 @@ def test_history_years_and_validate():
     since = {"region": "brazil", "metric": "since"}
     assert resolved_entry(HISTORY, since)["years"] == list(range(1995, 2027))
     longest = {"region": "paraguay", "window": 20}
-    assert resolved_entry(HISTORY, longest)["years"] == list(range(2019, 2026))
+    assert resolved_entry(HISTORY, longest)["years"] == list(range(2005, 2027))
     assert validate_entry(HISTORY, since, 1994) == (
         "vars.mapbiomas.error_year",
         {"region": t("vars.mapbiomas.region_brazil"), "first": 1995, "last": 2026},

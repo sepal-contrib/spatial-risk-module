@@ -3,7 +3,7 @@
 Pure data plus lookups. There is deliberately no ``ee`` import, so the modal, the
 validators and the tests can read the registry without Earth Engine.
 
-Every record was probed read-only on 2026-10-09 (re-verified 2026-11-24) against
+Every record was probed read-only on 2026-10-09 (re-verified 2026-12-18) against
 ``projects/mapbiomas-public/assets/``. When MapBiomas publishes a new collection,
 update the record here and the pinned facts in
 ``tests/test_mapbiomas_registry.py`` together.
@@ -310,25 +310,25 @@ _ASSETS = {
         "Collection 11",
     ),
     ("amazon", "lulc"): _bands(
-        "amazon/lulc/collection6/mapbiomas_collection60_integration_v1",
+        "amazon/lulc/collection7/mapbiomas_amazon_collection7_coverage_v1",
         _CLS,
         1985,
-        2023,
-        "Collection 6",
+        2025,
+        "Collection 7",
     ),
     ("bolivia", "lulc"): _bands(
-        "bolivia/lulc/collection3/mapbiomas_bolivia_collection3_integration_v1",
+        "bolivia/lulc/collection4/mapbiomas_bolivia_collection4_coverage_v1",
+        _CLS,
+        1985,
+        2025,
+        "Collection 4",
+    ),
+    ("colombia", "lulc"): _bands(
+        "colombia/lulc/collection3/mapbiomas_colombia_collection3_coverage_v2",
         _CLS,
         1985,
         2024,
         "Collection 3",
-    ),
-    ("colombia", "lulc"): _bands(
-        "colombia/collection2/mapbiomas_colombia_collection2_integration_v1",
-        _CLS,
-        1985,
-        2023,
-        "Collection 2",
     ),
     ("ecuador", "lulc"): _bands(
         "ecuador/lulc/collection4/mapbiomas_ecuador_collection4_coverage_v1",
@@ -345,18 +345,18 @@ _ASSETS = {
         "Collection 3",
     ),
     ("peru", "lulc"): _bands(
-        "peru/collection3/mapbiomas_peru_collection3_integration_v1",
+        "peru/collection4/mapbiomas_peru_collection4_coverage_v1",
         _CLS,
         1985,
-        2024,
-        "Collection 3",
+        2025,
+        "Collection 4",
     ),
     ("venezuela", "lulc"): _bands(
-        "venezuela/collection2/mapbiomas_venezuela_collection2_integration_v1",
+        "venezuela/lulc/collection4/mapbiomas_venezuela_collection4_coverage_v1",
         _CLS,
         1985,
-        2023,
-        "Collection 2",
+        2025,
+        "Collection 4",
     ),
     # --- deforestation / secondary vegetation --------------------------------
     ("brazil", "deforestation"): _bands(
@@ -367,11 +367,11 @@ _ASSETS = {
         "Collection 11",
     ),
     ("bolivia", "deforestation"): _bands(
-        "bolivia/lulc/collection3/mapbiomas_bolivia_collection3_deforestation_secondary_vegetation_v1",
+        "bolivia/lulc/collection4/mapbiomas_bolivia_collection4_deforestation_secondary_vegetation_v1",
         _CLS,
         1985,
-        2024,
-        "Collection 3",
+        2025,
+        "Collection 4",
     ),
     ("paraguay", "deforestation"): _bands(
         "paraguay/lulc/collection3/mapbiomas_paraguay_collection3_deforestation_secondary_vegetation_v1",
@@ -381,11 +381,11 @@ _ASSETS = {
         "Collection 3",
     ),
     ("peru", "deforestation"): _bands(
-        "peru/collection3/mapbiomas_peru_collection3_deforestation_secondary_vegetation_v4",
+        "peru/collection4/mapbiomas_peru_collection4_deforestation_secondary_vegetation_v2",
         _CLS,
-        1999,
-        2024,
-        "Collection 3",
+        1990,
+        2025,
+        "Collection 4",
     ),
     # --- fire ----------------------------------------------------------------
     ("brazil", "fire"): _bands(
@@ -403,11 +403,11 @@ _ASSETS = {
         "Fire Collection 1",
     ),
     ("paraguay", "fire"): _bands(
-        "paraguay/fire/collection1/mapbiomas_paraguay_fire_collection1_monthly_burned_v1",
+        "paraguay/fire/collection2/mapbiomas_paraguay_fire_collection2_monthly_burned_v1",
         "burned_monthly_{year}",
-        1999,
-        2024,
-        "Fire Collection 1",
+        1985,
+        2025,
+        "Fire Collection 2",
     ),
     ("peru", "fire"): _bands(
         "peru/fire/collection2/mapbiomas_peru_fire_collection2_monthly_burned_v1",
@@ -421,7 +421,7 @@ _ASSETS = {
         "year_month_collection",
         "FireMonth",
         "2019-01",
-        "2026-10",
+        "2026-11",
         "int",
         "Fire Monitor",
     ),
