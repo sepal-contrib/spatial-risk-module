@@ -1462,11 +1462,11 @@ msgstr "**Cobertura do solo (MapBiomas)**"
 msgid "The MapBiomas annual land cover of the chosen region."
 msgstr "A cobertura do solo anual do MapBiomas para a região escolhida."
 
-msgid "A 0/1 mask of the selected land-cover groups, or a map with one class per group. Temporal."
-msgstr "Uma máscara 0/1 dos grupos de cobertura do solo selecionados, ou um mapa com uma classe por grupo. Temporal."
+msgid "A 0/1 mask of the selected land-cover groups, a 0/1 mask of one class, or a map with one class per group. Temporal."
+msgstr "Uma máscara 0/1 dos grupos de cobertura do solo selecionados, uma máscara 0/1 de uma classe, ou um mapa com uma classe por grupo. Temporal."
 
-msgid "**MapBiomas region**: **Brazil**, **Pan-Amazon**, **Bolivia**, **Colombia**, **Ecuador**, **Paraguay**, **Peru** or **Venezuela**. **Output**: **Mask of selected groups** or **One class per group**. With the mask, **Groups shown as 1**: **Forest** (default), **Other natural vegetation**, **Farming**, **Non-vegetated**, **Water**. **Year**: from 1985; the last year depends on the region."
-msgstr "**Região MapBiomas**: **Brasil**, **Pan-Amazônia**, **Bolívia**, **Colômbia**, **Equador**, **Paraguai**, **Peru** ou **Venezuela**. **Saída**: **Máscara dos grupos escolhidos** ou **Uma classe por grupo**. Com a máscara, **Grupos com valor 1**: **Floresta** (padrão), **Outra vegetação natural**, **Agropecuária**, **Não vegetado**, **Água**. **Ano**: a partir de 1985; o último ano depende da região."
+msgid "**MapBiomas region**: **Brazil**, **Pan-Amazon**, **Bolivia**, **Colombia**, **Ecuador**, **Paraguay**, **Peru** or **Venezuela**. **Output**: **Mask of selected groups**, **Mask of one class** or **One class per group**. With the mask, **Groups shown as 1**: **Forest** (default), **Other natural vegetation**, **Farming**, **Non-vegetated**, **Water**. With one class, **Class shown as 1**: a class of the region's MapBiomas legend, for example **Oil palm**, **Mining** or **Urban infrastructure**; a class that has sub-classes includes them. **Year**: from 1985; the last year depends on the region."
+msgstr "**Região MapBiomas**: **Brasil**, **Pan-Amazônia**, **Bolívia**, **Colômbia**, **Equador**, **Paraguai**, **Peru** ou **Venezuela**. **Saída**: **Máscara dos grupos escolhidos**, **Máscara de uma classe** ou **Uma classe por grupo**. Com a máscara, **Grupos com valor 1**: **Floresta** (padrão), **Outra vegetação natural**, **Agropecuária**, **Não vegetado**, **Água**. Com uma classe, **Classe com valor 1**: uma classe da legenda MapBiomas da região, por exemplo **Cultura de palma (dendê)**, **Mineração** ou **Área urbanizada**; uma classe que tem subclasses as inclui. **Ano**: a partir de 1985; o último ano depende da região."
 
 msgid "Forest change"
 msgstr "Mudança florestal"
