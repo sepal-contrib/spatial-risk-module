@@ -287,6 +287,8 @@ def test_lulc_class_display_and_items():
     assert entry["legend_class_keys"] == ("legend.class.absent", "legend.class.present")
     items = mapbiomas._lulc_class_items({"region": "peru"})
     assert items[0] == {"header": t("vars.mapbiomas.group_forest")}
+    headers = [i["header"] for i in items if "header" in i]
+    assert headers == [t(f"vars.mapbiomas.group_{g}") for g in LULC_GROUPS]
     values = [i["value"] for i in items if "value" in i]
     assert values == [
         reg.LULC_CLASSES[code][0] for code, _parent in reg.LULC_LEGENDS["peru"]

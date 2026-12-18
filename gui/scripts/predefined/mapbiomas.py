@@ -318,7 +318,7 @@ def _get_mapbiomas_lulc(
     lulc_class="forestformation",
     groups=_LULC_DEFAULT_GROUPS,
 ):
-    """MapBiomas LULC folded into the five level-1 groups of ``LULC_GROUPS``.
+    """MapBiomas LULC as a 0/1 mask (groups or one class) or as the five level-1 groups.
 
     ``mask``: 1 where the pixel's class belongs to one of ``groups``, else 0.
     ``class``: 1 where the pixel is ``lulc_class`` or one of its sub-classes in

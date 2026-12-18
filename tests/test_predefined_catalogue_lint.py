@@ -169,11 +169,12 @@ def test_depends_on_shape(key):
         # The interval pair stays required while active; the builder skips it
         # while inactive (logging_mapbiomas By year). A choice required while
         # active (mapbiomas_lulc.lulc_class) works the same: the walker gives
-        # it its default while inactive.
+        # it its default while inactive. Only a year or a choice with an explicit
+        # omit_default False is exempt; any other kind needs omit_default.
         if (
             depends_on
             and _kind(spec) != "year"
-            and spec.get("omit_default") is not False
+            and not (_kind(spec) == "choice" and spec.get("omit_default") is False)
         ):
             assert omits_default(spec), f"{where}: depends_on needs omit_default"
         earlier = {s["key"]: s for s in specs[:index]}
