@@ -10,6 +10,7 @@ import re
 import pytest
 
 from gui import i18n
+from gui.scripts.predefined import mapbiomas_registry
 
 LOCALES = ("en", "es-ES", "fr", "pt-BR")
 REGIONS = (
@@ -156,3 +157,24 @@ def test_outside_region_message_renders():
     """Outside region message renders."""
     msg = i18n.t("vars.mapbiomas.error_outside_region", region="Peru", pct=42, min=95)
     assert "42" in msg and "Peru" in msg and "95" in msg
+
+
+CLASS_KEYS = (
+    [f"vars.mapbiomas.class_{slug}" for slug in mapbiomas_registry.LULC_CLASS_SLUGS]
+    + [
+        f"vars.mapbiomas.class_{slug}_{region}"
+        for slug, region in sorted(mapbiomas_registry.LULC_LABEL_OVERRIDES)
+    ]
+    + [
+        "vars.modal.lulc_mode_class",
+        "vars.modal.param_lulc_class",
+        "vars.modal.param_lulc_class_hint",
+    ]
+)
+
+
+@pytest.mark.parametrize("key", CLASS_KEYS)
+def test_class_texts_exist_in_every_locale(key):
+    """Review focus 5: a missing text would show the raw key in the class list."""
+    for locale in LOCALES:
+        assert _lookup(locale, key), f"{key} missing in {locale}"
