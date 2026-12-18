@@ -118,8 +118,8 @@ def classify_postprocess(var) -> Optional[str]:
     fallback for legacy variables saved before those fields existed.
 
     KNOWN LIMITATION (accepted). A variable *can* be both: ``_create_post_var``
-    inherits the parent's tags, and the tile's edge/dist picker offers every processed
-    variable — so running ``dist`` on a loss layer yields ``loss_..._dist`` carrying
+    inherits the parent's tags, and the tile's edge/dist picker offers change layers
+    as inputs — so running ``dist`` on a loss layer yields ``loss_..._dist`` carrying
     both ``tags=["loss", "change", ...]`` and ``processing_history=["dist"]``. Because
     change is checked first, that raster classifies as ``loss`` and is drawn with the
     binary 0/1 ramp even though its values are metres. Flipping the order would fix it

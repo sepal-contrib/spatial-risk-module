@@ -6,7 +6,11 @@ import reacton.ipyvuetify as rv
 import solara
 
 from gui.i18n import t
-from gui.scripts.process_actions import change_layer_candidates, derived_output
+from gui.scripts.process_actions import (
+    change_layer_candidates,
+    derived_output,
+    postprocess_input_candidates,
+)
 from gui.widget.creation_dialog import CreationDialog
 from gui.widget.text_style import MUTED
 from spatialrisk.variables.models import PostProcessing
@@ -118,7 +122,7 @@ def DerivedLayerDialog(project, open_, on_submit: Callable[[dict], None]):
         else:
             rv.Select(
                 label=t("tiles.postprocess.processed_variable_label"),
-                items=list(p.processed_variables.keys()) if p else [],
+                items=postprocess_input_candidates(p) if p else [],
                 v_model=pp_key,
                 on_v_model=set_pp_key,
                 dense=True,
