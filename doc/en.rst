@@ -887,8 +887,8 @@ Forest
         -   **Year**: from 2001. **Forest definition** (advanced): **Undisturbed forest only**, **Undisturbed + degraded forest** or **Undisturbed + degraded + regrowth**.
     *   -   **Land cover (MapBiomas)**
         -   The MapBiomas annual land cover of the chosen region.
-        -   A 0/1 mask of the selected land-cover groups, or a map with one class per group. Temporal.
-        -   **MapBiomas region**: **Brazil**, **Pan-Amazon**, **Bolivia**, **Colombia**, **Ecuador**, **Paraguay**, **Peru** or **Venezuela**. **Output**: **Mask of selected groups** or **One class per group**. With the mask, **Groups shown as 1**: **Forest** (default), **Other natural vegetation**, **Farming**, **Non-vegetated**, **Water**. **Year**: from 1985; the last year depends on the region.
+        -   A 0/1 mask of the selected land-cover groups, a 0/1 mask of one class, or a map with one class per group. Temporal.
+        -   **MapBiomas region**: **Brazil**, **Pan-Amazon**, **Bolivia**, **Colombia**, **Ecuador**, **Paraguay**, **Peru** or **Venezuela**. **Output**: **Mask of selected groups**, **Mask of one class** or **One class per group**. With the mask, **Groups shown as 1**: **Forest** (default), **Other natural vegetation**, **Farming**, **Non-vegetated**, **Water**. With one class, **Class shown as 1**: a class of the region's MapBiomas legend, for example **Oil palm**, **Mining** or **Urban infrastructure**; a class that has sub-classes includes them. **Year**: from 1985; the last year depends on the region.
 
 Forest change
 """""""""""""

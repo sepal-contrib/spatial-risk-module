@@ -887,8 +887,8 @@ Floresta
         -   **Ano**: a partir de 2001. **Definição de floresta** (avançado): **Somente floresta não perturbada**, **Floresta não perturbada + degradada** ou **Não perturbada + degradada + regeneração**.
     *   -   **Cobertura do solo (MapBiomas)**
         -   A cobertura do solo anual do MapBiomas para a região escolhida.
-        -   Uma máscara 0/1 dos grupos de cobertura do solo selecionados, ou um mapa com uma classe por grupo. Temporal.
-        -   **Região MapBiomas**: **Brasil**, **Pan-Amazônia**, **Bolívia**, **Colômbia**, **Equador**, **Paraguai**, **Peru** ou **Venezuela**. **Saída**: **Máscara dos grupos escolhidos** ou **Uma classe por grupo**. Com a máscara, **Grupos com valor 1**: **Floresta** (padrão), **Outra vegetação natural**, **Agropecuária**, **Não vegetado**, **Água**. **Ano**: a partir de 1985; o último ano depende da região.
+        -   Uma máscara 0/1 dos grupos de cobertura do solo selecionados, uma máscara 0/1 de uma classe, ou um mapa com uma classe por grupo. Temporal.
+        -   **Região MapBiomas**: **Brasil**, **Pan-Amazônia**, **Bolívia**, **Colômbia**, **Equador**, **Paraguai**, **Peru** ou **Venezuela**. **Saída**: **Máscara dos grupos escolhidos**, **Máscara de uma classe** ou **Uma classe por grupo**. Com a máscara, **Grupos com valor 1**: **Floresta** (padrão), **Outra vegetação natural**, **Agropecuária**, **Não vegetado**, **Água**. Com uma classe, **Classe com valor 1**: uma classe da legenda MapBiomas da região, por exemplo **Cultura de palma (dendê)**, **Mineração** ou **Área urbanizada**; uma classe que tem subclasses as inclui. **Ano**: a partir de 1985; o último ano depende da região.
 
 Mudança florestal
 """""""""""""""""

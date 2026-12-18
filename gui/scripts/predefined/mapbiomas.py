@@ -26,12 +26,19 @@ from gui.scripts.predefined.fire import (
 )
 from gui.scripts.predefined.forest_change import LOSS_PALETTE, check_interval
 from gui.scripts.predefined.mapbiomas_registry import (
+    LULC_CLASS_SLUGS,
+    LULC_CLASSES,
     LULC_CODE_TO_GROUP,
     LULC_GROUP_CODES,
     LULC_GROUP_COLORS,
     LULC_GROUPS,
     LULC_KNOWN_CODES,
+    LULC_LABEL_OVERRIDES,
+    LULC_LEGENDS,
+    LULC_SLUG_TO_CODE,
     has_product,
+    lulc_class_codes,
+    lulc_class_depth,
     mapbiomas_asset,
     region_param,
     regions_for,
@@ -225,12 +232,57 @@ LULC_MODE_PARAM = {
     "label_key": "vars.modal.param_lulc_mode",
     "hint_key": "vars.modal.param_lulc_mode_hint",
     "type": "choice",
-    "options": ["mask", "groups"],
+    "options": ["mask", "class", "groups"],
     "default": "mask",
     "option_label_key_prefix": "vars.modal.lulc_mode_",
     "suffix_prefix": "",
     "advanced": False,
     "omit_default": True,
+}
+
+
+def lulc_class_label(region, slug):
+    """Class name, in the region's own wording where the legends differ."""
+    from gui.i18n import t
+
+    if (slug, region) in LULC_LABEL_OVERRIDES:
+        return t(f"vars.mapbiomas.class_{slug}_{region}")
+    return t(f"vars.mapbiomas.class_{slug}")
+
+
+def _lulc_class_items(values):
+    """Select items of the region's legend: group headers, classes indented."""
+    from gui.i18n import t
+
+    region = values.get("region")
+    if region not in LULC_LEGENDS:
+        return None
+    items, last_group = [], None
+    for code, _parent in LULC_LEGENDS[region]:
+        group = LULC_CODE_TO_GROUP[code]
+        if group != last_group:
+            items.append({"header": t(f"vars.mapbiomas.group_{group}")})
+            last_group = group
+        slug = LULC_CLASSES[code][0]
+        indent = "\u00a0\u00a0\u00a0" * lulc_class_depth(region, code)
+        text = f"{indent}{lulc_class_label(region, slug)} ({code})"
+        items.append({"text": text, "value": slug})
+    return items
+
+
+LULC_CLASS_PARAM = {
+    "key": "lulc_class",  # ``class`` is a keyword, the key is the builder's argument
+    "label_key": "vars.modal.param_lulc_class",
+    "hint_key": "vars.modal.param_lulc_class_hint",
+    "type": "choice",
+    "options": list(LULC_CLASS_SLUGS),
+    "default": "forestformation",
+    "option_label_key_prefix": "vars.mapbiomas.class_",
+    "suffix_prefix": "",
+    "advanced": False,
+    "omit_default": False,  # always written while active
+    "depends_on": {"mode": ["class"]},
+    "choice_items": _lulc_class_items,
 }
 
 LULC_GROUPS_PARAM = {
@@ -251,22 +303,38 @@ LULC_GROUPS_PARAM = {
 
 def _validate_lulc(params, year):
     region = params["region"]
+    if params.get("mode") == "class" and not lulc_class_codes(
+        region, params.get("lulc_class", "forestformation")
+    ):
+        return _not_available(region)  # before the year: fails for every year
     return _check_year(region, year, year_list(region, "lulc"))
 
 
 def _get_mapbiomas_lulc(
-    aoi, year, region="brazil", mode="mask", groups=_LULC_DEFAULT_GROUPS
+    aoi,
+    year,
+    region="brazil",
+    mode="mask",
+    lulc_class="forestformation",
+    groups=_LULC_DEFAULT_GROUPS,
 ):
-    """MapBiomas LULC folded into the five level-1 groups of ``LULC_GROUPS``.
+    """MapBiomas LULC as a 0/1 mask (groups or one class) or as the five level-1 groups.
 
     ``mask``: 1 where the pixel's class belongs to one of ``groups``, else 0.
+    ``class``: 1 where the pixel is ``lulc_class`` or one of its sub-classes in
+    the region's legend, else 0.
     ``groups``: 1-5, the group's position in ``LULC_GROUPS``.
     The remap has **no default**, so a code the table does not know (and the
     no-data codes 0 and 27) stays masked and exports as nodata, never as 0.
     """
-    _require_valid(_validate_lulc({"region": region}, year))
+    _require_valid(
+        _validate_lulc({"region": region, "mode": mode, "lulc_class": lulc_class}, year)
+    )
     codes = list(LULC_KNOWN_CODES)
-    if mode == "groups":
+    if mode == "class":
+        chosen = set(lulc_class_codes(region, lulc_class))
+        values = [1 if c in chosen else 0 for c in codes]
+    elif mode == "groups":
         values = [LULC_GROUPS.index(LULC_CODE_TO_GROUP[c]) + 1 for c in codes]
     else:
         chosen = set(groups)
@@ -286,6 +354,9 @@ def _lulc_vis(params):
             "min": 1,
             "max": len(LULC_GROUPS),
         }
+    if params["mode"] == "class":
+        code = LULC_SLUG_TO_CODE[params["lulc_class"]]
+        return {"palette": ["ffffff", LULC_CLASSES[code][1]], "min": 0, "max": 1}
     first = next(g for g in LULC_GROUPS if g in params["groups"])
     return {"palette": ["ffffff", LULC_GROUP_COLORS[first]], "min": 0, "max": 1}
 
@@ -312,7 +383,12 @@ _LULC_ENTRY = {
     "temporal": True,
     "years": _lulc_years,
     "default_scale": 30,
-    "params": [region_param("lulc"), LULC_MODE_PARAM, LULC_GROUPS_PARAM],
+    "params": [
+        region_param("lulc"),
+        LULC_MODE_PARAM,
+        LULC_CLASS_PARAM,
+        LULC_GROUPS_PARAM,
+    ],
     "get_image": _get_mapbiomas_lulc,
     "vis_params": _lulc_vis,
     "class_labels": _lulc_class_labels,

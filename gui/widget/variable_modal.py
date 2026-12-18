@@ -1353,12 +1353,15 @@ def _render_param_field(spec, params_raw, set_params_raw):
         )
         return
     if kind == "choice":
-        rv.Select(
-            label=t(spec["label_key"]),
-            items=[
+        items = spec["choice_items"](params_raw) if "choice_items" in spec else None
+        if items is None:
+            items = [
                 {"text": t(spec["option_label_key_prefix"] + o), "value": o}
                 for o in spec["options"]
-            ],
+            ]
+        rv.Select(
+            label=t(spec["label_key"]),
+            items=items,
             v_model=params_raw.get(pkey, ""),
             on_v_model=lambda v, k=pkey: set_params_raw(
                 lambda prev: {**prev, k: v or ""}

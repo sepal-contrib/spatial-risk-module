@@ -38,7 +38,7 @@ THEME_GROUP = {
     "logging_mapbiomas": "forest_change",
     "mapbiomas_water": "water",
 }
-LULC_PERU = ROOT + "peru/collection3/mapbiomas_peru_collection3_integration_v1"
+LULC_PERU = ROOT + "peru/collection4/mapbiomas_peru_collection4_coverage_v1"
 
 
 @pytest.fixture
@@ -200,6 +200,14 @@ def test_categorical_outputs_stay_below_the_255_export_nodata(key):
             "mapbiomas_lulc_amazon_gaw",
         ),
         ({"region": "peru", "mode": "groups"}, "mapbiomas_lulc_peru_groups"),
+        (
+            {"region": "peru", "mode": "class", "lulc_class": "oilpalm"},
+            "mapbiomas_lulc_peru_class_oilpalm",
+        ),
+        (
+            {"region": "brazil", "mode": "class"},
+            "mapbiomas_lulc_brazil_class_forestformation",
+        ),
     ],
 )
 def test_lulc_names(values, name):
@@ -218,11 +226,87 @@ def test_lulc_names(values, name):
         "mapbiomas_lulc_brazil_gnf",  # codes out of declared order
         "mapbiomas_lulc_chile",  # not a region
         "mapbiomas_lulc_gf",  # region missing
+        "mapbiomas_lulc_peru_class",  # the class is always written
+        "mapbiomas_lulc_peru_oilpalm",  # a class outside class mode
+        "mapbiomas_lulc_peru_class_oilpalm_gf",  # groups is inactive in class mode
+        "mapbiomas_lulc_peru_class_nosuchclass",
     ],
 )
 def test_lulc_rejected_names(name):
     """Lulc rejected names."""
     assert resolve_predefined(name) == (None, {})
+
+
+def test_lulc_names_saved_before_the_class_output_still_resolve():
+    """Review focus 3: old names and old stored params keep working."""
+    for name in (
+        "mapbiomas_lulc_peru",
+        "mapbiomas_lulc_peru_gab",
+        "mapbiomas_lulc_peru_groups",
+    ):
+        key, values = resolve_predefined(name)
+        assert key == "mapbiomas_lulc" and values["lulc_class"] == "forestformation"
+        assert build_predefined_name(key, values) == name
+    old = {"region": "peru", "mode": "mask", "groups": ["forest"]}
+    assert build_predefined_name("mapbiomas_lulc", old) == "mapbiomas_lulc_peru"
+    assert validate_entry("mapbiomas_lulc", old, 2020) is None
+    assert resolved_entry("mapbiomas_lulc", old)["vis_params"]["max"] == 1
+
+
+def test_lulc_class_builder_marks_the_class_and_its_children(fake_ee):
+    """Review focus 2: Peru wetland is 11 + 51 + 82; the remap has no default."""
+    mapbiomas._get_mapbiomas_lulc(
+        "AOI", 2020, region="peru", mode="class", lulc_class="wetland"
+    )
+    [(codes, values)] = fake_ee.args_of("remap")
+    assert codes == list(LULC_KNOWN_CODES) and fake_ee.kwargs_of("remap") == [{}]
+    assert [c for c, v in zip(codes, values) if v == 1] == [11, 51, 82]
+    assert set(values) == {0, 1}
+
+
+def test_lulc_class_outside_the_region_legend_is_refused(fake_ee):
+    """Review focus 1: class picked under Peru, then the region switched."""
+    params = {"region": "brazil", "mode": "class", "lulc_class": "fogoasis"}
+    assert validate_entry("mapbiomas_lulc", params, 2020) == (
+        "vars.mapbiomas.error_not_available",
+        {"region": t("vars.mapbiomas.region_brazil")},
+    )
+    assert validate_entry("mapbiomas_lulc", {**params, "mode": "mask"}, 2020) is None
+    with pytest.raises(ValueError):
+        mapbiomas._get_mapbiomas_lulc("AOI", 2020, **params)
+    assert fake_ee.calls == []
+
+
+def test_lulc_class_display_and_items():
+    """The class mask is drawn in the class colour; the list follows the region."""
+    entry = resolved_entry(
+        "mapbiomas_lulc", {"region": "peru", "mode": "class", "lulc_class": "oilpalm"}
+    )
+    assert entry["vis_params"] == {"palette": ["ffffff", "9065d0"], "min": 0, "max": 1}
+    assert entry["class_labels"] is None
+    assert entry["legend_class_keys"] == ("legend.class.absent", "legend.class.present")
+    items = mapbiomas._lulc_class_items({"region": "peru"})
+    assert items[0] == {"header": t("vars.mapbiomas.group_forest")}
+    headers = [i["header"] for i in items if "header" in i]
+    assert headers == [t(f"vars.mapbiomas.group_{g}") for g in LULC_GROUPS]
+    values = [i["value"] for i in items if "value" in i]
+    assert values == [
+        reg.LULC_CLASSES[code][0] for code, _parent in reg.LULC_LEGENDS["peru"]
+    ]
+    by_value = {i["value"]: i["text"] for i in items if "value" in i}
+    assert by_value["oilpalm"] == f"{t('vars.mapbiomas.class_oilpalm')} (35)"
+    assert by_value["openforest"] == f"{t('vars.mapbiomas.class_openforest_peru')} (4)"
+    assert by_value["lowlandfloodedgrassland"].startswith("\u00a0\u00a0\u00a0")
+    indent = "\u00a0\u00a0\u00a0"
+    assert by_value["andeanwetland"] == indent + "High Andean flooded grassland (82)"
+    brazil = {
+        i["value"]: i["text"]
+        for i in mapbiomas._lulc_class_items({"region": "brazil"})
+        if "value" in i
+    }
+    assert brazil["forestformation"] == "Forest formation (3)"
+    assert mapbiomas._lulc_class_items({}) is None
+    assert mapbiomas._lulc_class_items({"region": "chile"}) is None
 
 
 def test_lulc_mask_builder(fake_ee):
@@ -271,23 +355,23 @@ def test_lulc_years_follow_the_region():
     """Lulc years follow the region."""
     assert resolved_entry("mapbiomas_lulc", {})["years"] == list(range(1985, 2026))
     assert resolved_entry("mapbiomas_lulc", {"region": "amazon"})["years"] == list(
-        range(1985, 2024)
+        range(1985, 2026)
     )
 
 
 def test_lulc_validate_rejects_stale_year_after_region_switch():
     """Review focus 3: 2025 picked under brazil, then region switched to venezuela."""
     assert validate_entry("mapbiomas_lulc", {"region": "brazil"}, 2025) is None
-    assert validate_entry("mapbiomas_lulc", {"region": "venezuela"}, 2025) == (
+    assert validate_entry("mapbiomas_lulc", {"region": "colombia"}, 2025) == (
         "vars.mapbiomas.error_year",
-        {"region": t("vars.mapbiomas.region_venezuela"), "first": 1985, "last": 2023},
+        {"region": t("vars.mapbiomas.region_colombia"), "first": 1985, "last": 2024},
     )
 
 
 def test_lulc_builder_refuses_a_stale_year(fake_ee):
     """Lulc builder refuses a stale year."""
     with pytest.raises(ValueError, match="1985"):
-        mapbiomas._get_mapbiomas_lulc("AOI", 2025, region="venezuela")
+        mapbiomas._get_mapbiomas_lulc("AOI", 2025, region="colombia")
     assert fake_ee.calls == []
 
 
@@ -321,7 +405,7 @@ def test_defo_is_an_interval_entry_over_the_union_of_region_years():
     assert entry["temporal"] is False and "years" not in entry
     assert entry["interval_years"] == list(range(1986, 2027))
     assert mapbiomas.defo_interval_years("brazil") == list(range(1988, 2027))
-    assert mapbiomas.defo_interval_years("peru") == list(range(2000, 2026))
+    assert mapbiomas.defo_interval_years("peru") == list(range(1991, 2027))
     assert [s["key"] for s in param_specs("deforestation_mapbiomas")] == [
         "region",
         "vegetation",
@@ -410,7 +494,7 @@ def test_defo_builder_refuses_a_start_before_the_region_data(fake_ee):
     """Defo builder refuses a start before the region data."""
     with pytest.raises(ValueError):
         mapbiomas._get_deforestation_mapbiomas(
-            "AOI", region="peru", start_year=1999, end_year=2005
+            "AOI", region="peru", start_year=1990, end_year=2005
         )
     assert fake_ee.calls == []
 
@@ -421,11 +505,13 @@ def test_defo_builder_refuses_a_start_before_the_region_data(fake_ee):
         ("brazil", 1988, 2026, True),
         ("brazil", 1987, 2000, False),
         ("bolivia", 1986, 2025, True),
-        ("bolivia", 2010, 2026, False),
+        ("bolivia", 2010, 2026, True),
+        ("bolivia", 2010, 2027, False),
         ("paraguay", 1986, 2026, True),
         ("peru", 2000, 2025, True),
-        ("peru", 1999, 2005, False),  # review focus 2
-        ("peru", 2000, 2026, False),
+        ("peru", 1991, 2026, True),
+        ("peru", 1990, 2005, False),  # review focus 2
+        ("peru", 2000, 2027, False),
     ],
 )
 def test_defo_validate_checks_the_region_interval(region, start, end, ok):
@@ -587,30 +673,30 @@ def test_fire_offers_no_burn_severity():
 def test_burned_years():
     """Burned area years."""
     assert resolved_entry(BURNED, {"region": "paraguay"})["years"] == list(
-        range(1999, 2025)
+        range(1985, 2026)
     )
     monitor = {"source": "monitor"}
     assert resolved_entry(BURNED, monitor)["years"] == list(range(2019, 2026))
-    assert resolved_entry(BURNED, {**monitor, "period": "oct"})["years"] == list(
+    assert resolved_entry(BURNED, {**monitor, "period": "nov"})["years"] == list(
         range(2019, 2027)
     )
-    assert resolved_entry(BURNED, {**monitor, "period": "nov"})["years"] == list(
+    assert resolved_entry(BURNED, {**monitor, "period": "dec"})["years"] == list(
         range(2019, 2026)
     )
 
 
 def test_burned_validate_monitor_months():
-    """Review focus 2: 2026 annual is partial; Nov 2026 is not published yet."""
+    """Review focus 2: 2026 annual is partial; Dec 2026 is not published yet."""
     params = {"region": "brazil", "source": "monitor"}
-    assert validate_entry(BURNED, {**params, "period": "oct"}, 2026) is None
-    for period in ("nov", "year"):
+    assert validate_entry(BURNED, {**params, "period": "nov"}, 2026) is None
+    for period in ("dec", "year"):
         err = validate_entry(BURNED, {**params, "period": period}, 2026)
         assert err == (
             "vars.mapbiomas.error_period",
             {
                 "region": t("vars.mapbiomas.region_brazil"),
                 "first": "2019-01",
-                "last": "2026-10",
+                "last": "2026-11",
             },
         )
 
@@ -718,7 +804,7 @@ def test_history_years_and_validate():
     since = {"region": "brazil", "metric": "since"}
     assert resolved_entry(HISTORY, since)["years"] == list(range(1995, 2027))
     longest = {"region": "paraguay", "window": 20}
-    assert resolved_entry(HISTORY, longest)["years"] == list(range(2019, 2026))
+    assert resolved_entry(HISTORY, longest)["years"] == list(range(2005, 2027))
     assert validate_entry(HISTORY, since, 1994) == (
         "vars.mapbiomas.error_year",
         {"region": t("vars.mapbiomas.region_brazil"), "first": 1995, "last": 2026},

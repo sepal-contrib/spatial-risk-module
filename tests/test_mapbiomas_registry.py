@@ -2,7 +2,7 @@
 
 The registry is pure data (no ``ee``), so these tests run without Earth Engine.
 The VERIFIED table pins the facts probed read-only on 2026-10-09 and re-verified
-on 2026-11-24; when MapBiomas publishes a new collection, update the registry
+on 2026-12-18; when MapBiomas publishes a new collection, update the registry
 record and this table together.
 """
 
@@ -24,19 +24,19 @@ VERIFIED = {
         (1985, 2025),
     ),
     ("amazon", "lulc"): (
-        "amazon/lulc/collection6/mapbiomas_collection60_integration_v1",
+        "amazon/lulc/collection7/mapbiomas_amazon_collection7_coverage_v1",
         "classification_{year}",
-        (1985, 2023),
+        (1985, 2025),
     ),
     ("bolivia", "lulc"): (
-        "bolivia/lulc/collection3/mapbiomas_bolivia_collection3_integration_v1",
+        "bolivia/lulc/collection4/mapbiomas_bolivia_collection4_coverage_v1",
         "classification_{year}",
-        (1985, 2024),
+        (1985, 2025),
     ),
     ("colombia", "lulc"): (
-        "colombia/collection2/mapbiomas_colombia_collection2_integration_v1",
+        "colombia/lulc/collection3/mapbiomas_colombia_collection3_coverage_v2",
         "classification_{year}",
-        (1985, 2023),
+        (1985, 2024),
     ),
     ("ecuador", "lulc"): (
         "ecuador/lulc/collection4/mapbiomas_ecuador_collection4_coverage_v1",
@@ -49,14 +49,14 @@ VERIFIED = {
         (1985, 2025),
     ),
     ("peru", "lulc"): (
-        "peru/collection3/mapbiomas_peru_collection3_integration_v1",
+        "peru/collection4/mapbiomas_peru_collection4_coverage_v1",
         "classification_{year}",
-        (1985, 2024),
+        (1985, 2025),
     ),
     ("venezuela", "lulc"): (
-        "venezuela/collection2/mapbiomas_venezuela_collection2_integration_v1",
+        "venezuela/lulc/collection4/mapbiomas_venezuela_collection4_coverage_v1",
         "classification_{year}",
-        (1985, 2023),
+        (1985, 2025),
     ),
     ("brazil", "deforestation"): (
         "brazil/lulc/collection11/mapbiomas_brazil_collection11_deforestation_secondary_vegetation_v5",
@@ -64,9 +64,9 @@ VERIFIED = {
         (1987, 2025),
     ),
     ("bolivia", "deforestation"): (
-        "bolivia/lulc/collection3/mapbiomas_bolivia_collection3_deforestation_secondary_vegetation_v1",
+        "bolivia/lulc/collection4/mapbiomas_bolivia_collection4_deforestation_secondary_vegetation_v1",
         "classification_{year}",
-        (1985, 2024),
+        (1985, 2025),
     ),
     ("paraguay", "deforestation"): (
         "paraguay/lulc/collection3/mapbiomas_paraguay_collection3_deforestation_secondary_vegetation_v1",
@@ -74,9 +74,9 @@ VERIFIED = {
         (1985, 2025),
     ),
     ("peru", "deforestation"): (
-        "peru/collection3/mapbiomas_peru_collection3_deforestation_secondary_vegetation_v4",
+        "peru/collection4/mapbiomas_peru_collection4_deforestation_secondary_vegetation_v2",
         "classification_{year}",
-        (1999, 2024),
+        (1990, 2025),
     ),
     ("brazil", "fire"): (
         "brazil/fire/collection5_1/mapbiomas_fire_collection51_monthly_burned_v1",
@@ -89,9 +89,9 @@ VERIFIED = {
         (2000, 2025),
     ),
     ("paraguay", "fire"): (
-        "paraguay/fire/collection1/mapbiomas_paraguay_fire_collection1_monthly_burned_v1",
+        "paraguay/fire/collection2/mapbiomas_paraguay_fire_collection2_monthly_burned_v1",
         "burned_monthly_{year}",
-        (1999, 2024),
+        (1985, 2025),
     ),
     ("peru", "fire"): (
         "peru/fire/collection2/mapbiomas_peru_fire_collection2_monthly_burned_v1",
@@ -136,7 +136,7 @@ VERIFIED = {
 }
 
 VERIFIED_MONTHS = {
-    ("brazil", "fire_monitor"): (("2019-01", "2026-10"), "int"),
+    ("brazil", "fire_monitor"): (("2019-01", "2026-11"), "int"),
     ("brazil", "water_monthly"): (("1985-01", "2025-12"), "zero_padded"),
     ("bolivia", "water_monthly"): (("1985-01", "2025-12"), "zero_padded"),
 }
@@ -239,20 +239,76 @@ def test_group_codes_are_unique_single_letters_and_colours_are_hex():
 
 
 @pytest.mark.parametrize("region", reg.MAPBIOMAS_REGIONS)
-def test_every_observed_code_is_classified(region):
-    """Review focus 5: an unmapped code would be masked silently in every layer."""
-    rec = reg.mapbiomas_asset(region, "lulc")
-    unknown = (
-        set(rec["observed_codes"])
-        - set(reg.LULC_CODE_TO_GROUP)
-        - set(reg.LULC_NODATA_CODES)
+def test_every_legend_code_is_a_classified_class(region):
+    """A legend code without a slug or a group could not be offered or remapped."""
+    legend = reg.LULC_LEGENDS[region]
+    codes = [code for code, _parent in legend]
+    assert len(set(codes)) == len(codes)
+    assert reg.mapbiomas_asset(region, "lulc")["legend_codes"] == tuple(codes)
+    for code, parent in legend:
+        assert code in reg.LULC_CLASSES and code in reg.LULC_CODE_TO_GROUP, code
+        if parent is not None:
+            assert codes.index(parent) < codes.index(code)
+            assert reg.LULC_CODE_TO_GROUP[parent] == reg.LULC_CODE_TO_GROUP[code]
+
+
+def test_class_table_slugs_and_colours():
+    """Slugs are unique letters-only names; colours are six hex digits."""
+    slugs = [slug for slug, _colour in reg.LULC_CLASSES.values()]
+    assert tuple(slugs) == reg.LULC_CLASS_SLUGS and len(set(slugs)) == len(slugs)
+    assert all(re.fullmatch(r"[a-z]+", s) for s in slugs)
+    assert all(re.fullmatch(r"[0-9a-f]{6}", c) for _s, c in reg.LULC_CLASSES.values())
+    assert reg.LULC_SLUG_TO_CODE["oilpalm"] == 35
+    assert reg.LULC_CLASSES[30] == ("mining", "9c0027")
+    assert reg.LULC_CLASSES[24] == ("urban", "d4271e")
+    used = {code for legend in reg.LULC_LEGENDS.values() for code, _p in legend}
+    assert used == set(reg.LULC_CLASSES)
+
+
+def test_banana_is_farming_and_the_new_values_are_known():
+    """Review focus 4: 74 was inferred as forest; the legends say banana."""
+    assert reg.LULC_CODE_TO_GROUP[74] == "farming"
+    assert [reg.LULC_CODE_TO_GROUP[c] for c in (51, 63, 52, 91, 92)] == [
+        "natural",
+        "natural",
+        "bare",
+        "bare",
+        "bare",
+    ]
+    assert not hasattr(reg, "LULC_INFERRED_CODES")
+
+
+def test_class_codes_follow_the_region_legend():
+    """A parent brings its descendants; a class outside the legend brings nothing."""
+    assert reg.lulc_class_codes("peru", "wetland") == (11, 51, 82)
+    assert reg.lulc_class_codes("amazon", "wetland") == (11,)
+    assert reg.lulc_class_codes("brazil", "agriculture") == (
+        18,
+        19,
+        39,
+        20,
+        40,
+        62,
+        41,
+        36,
+        46,
+        47,
+        35,
+        48,
     )
-    assert not unknown, f"{region}: add {sorted(unknown)} to LULC_CODE_GROUPS"
+    assert reg.lulc_class_codes("brazil", "perennialcrop") == (36, 46, 47, 35, 48)
+    assert reg.lulc_class_codes("peru", "oilpalm") == (35,)
+    assert reg.lulc_class_codes("brazil", "lowlandfloodedgrassland") == ()
+    assert reg.lulc_class_codes("peru", "nosuchclass") == ()
+    assert [reg.lulc_class_depth("brazil", c) for c in (18, 19, 39)] == [0, 1, 2]
 
 
-def test_inferred_codes_are_classified():
-    """Inferred codes are classified."""
-    assert set(reg.LULC_INFERRED_CODES) <= set(reg.LULC_CODE_TO_GROUP)
+def test_label_overrides_name_real_classes_of_that_region():
+    """An override for a class the region's legend lacks could never be shown."""
+    assert len(reg.LULC_LABEL_OVERRIDES) == 21
+    assert ("openforest", "peru") in reg.LULC_LABEL_OVERRIDES
+    for slug, region in reg.LULC_LABEL_OVERRIDES:
+        assert reg.lulc_class_codes(region, slug), (slug, region)
 
 
 def test_mapbiomas_asset_returns_a_copy_with_class_tables():
@@ -261,7 +317,7 @@ def test_mapbiomas_asset_returns_a_copy_with_class_tables():
     lulc["asset"] = "mutated"
     lulc["class_table"][3] = "mutated"
     again = reg.mapbiomas_asset("peru", "lulc")
-    assert again["asset"].endswith("integration_v1")
+    assert again["asset"].endswith("coverage_v1")
     assert again["class_table"][3] == "forest"
     assert again["region"] == "peru" and again["product"] == "lulc"
     assert again["nodata_codes"] == (0, 27)
@@ -310,10 +366,10 @@ def test_regions_for(name, regions):
 
 def test_year_list_and_month_available():
     """Year list and month available."""
-    assert reg.year_list("amazon", "lulc")[-1] == 2023
+    assert reg.year_list("amazon", "lulc")[-1] == 2025
     assert reg.year_list("brazil", "fire_monitor") == list(range(2019, 2027))
-    assert reg.month_available("brazil", "fire_monitor", 2026, 10)
-    assert not reg.month_available("brazil", "fire_monitor", 2026, 11)
+    assert reg.month_available("brazil", "fire_monitor", 2026, 11)
+    assert not reg.month_available("brazil", "fire_monitor", 2026, 12)
     assert not reg.month_available("brazil", "fire_monitor", 2018, 12)
     assert not reg.month_available("peru", "water_monthly", 2020, 3)
 

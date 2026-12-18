@@ -887,8 +887,8 @@ Forêt
         -   **Année** : à partir de 2001. **Définition de la forêt** (avancé) : **Forêt non perturbée uniquement**, **Forêt non perturbée + dégradée** ou **Non perturbée + dégradée + repousse**.
     *   -   **Occupation du sol (MapBiomas)**
         -   L'occupation du sol annuelle MapBiomas de la région choisie.
-        -   Un masque 0/1 des groupes d'occupation du sol sélectionnés, ou une carte avec une classe par groupe. Temporelle.
-        -   **Région MapBiomas** : **Brésil**, **Pan-Amazonie**, **Bolivie**, **Colombie**, **Équateur**, **Paraguay**, **Pérou** ou **Venezuela**. **Sortie** : **Masque des groupes choisis** ou **Une classe par groupe**. Avec le masque, **Groupes à 1** : **Forêt** (par défaut), **Autre végétation naturelle**, **Agriculture**, **Non végétalisé**, **Eau**. **Année** : à partir de 1985 ; la dernière année dépend de la région.
+        -   Un masque 0/1 des groupes d'occupation du sol sélectionnés, un masque 0/1 d'une classe, ou une carte avec une classe par groupe. Temporelle.
+        -   **Région MapBiomas** : **Brésil**, **Pan-Amazonie**, **Bolivie**, **Colombie**, **Équateur**, **Paraguay**, **Pérou** ou **Venezuela**. **Sortie** : **Masque des groupes choisis**, **Masque d'une classe** ou **Une classe par groupe**. Avec le masque, **Groupes à 1** : **Forêt** (par défaut), **Autre végétation naturelle**, **Agriculture**, **Non végétalisé**, **Eau**. Avec une classe, **Classe à 1** : une classe de la légende MapBiomas de la région, par exemple **Palmier à huile**, **Exploitation minière** ou **Infrastructure urbaine** ; une classe qui a des sous-classes les inclut. **Année** : à partir de 1985 ; la dernière année dépend de la région.
 
 Changement forestier
 """"""""""""""""""""

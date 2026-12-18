@@ -887,8 +887,8 @@ Bosque
         -   **Año**: desde 2001. **Definición de bosque** (avanzado): **Solo bosque no perturbado**, **Bosque no perturbado + degradado** o **No perturbado + degradado + regeneración**.
     *   -   **Cobertura del suelo (MapBiomas)**
         -   La cobertura del suelo anual de MapBiomas de la región elegida.
-        -   Una máscara 0/1 de los grupos de cobertura del suelo seleccionados, o un mapa con una clase por grupo. Temporal.
-        -   **Región MapBiomas**: **Brasil**, **Panamazonía**, **Bolivia**, **Colombia**, **Ecuador**, **Paraguay**, **Perú** o **Venezuela**. **Salida**: **Máscara de los grupos elegidos** o **Una clase por grupo**. Con la máscara, **Grupos con valor 1**: **Bosque** (predeterminado), **Otra vegetación natural**, **Agropecuario**, **Sin vegetación**, **Agua**. **Año**: desde 1985; el último año depende de la región.
+        -   Una máscara 0/1 de los grupos de cobertura del suelo seleccionados, una máscara 0/1 de una clase, o un mapa con una clase por grupo. Temporal.
+        -   **Región MapBiomas**: **Brasil**, **Panamazonía**, **Bolivia**, **Colombia**, **Ecuador**, **Paraguay**, **Perú** o **Venezuela**. **Salida**: **Máscara de los grupos elegidos**, **Máscara de una clase** o **Una clase por grupo**. Con la máscara, **Grupos con valor 1**: **Bosque** (predeterminado), **Otra vegetación natural**, **Agropecuario**, **Sin vegetación**, **Agua**. Con una clase, **Clase con valor 1**: una clase de la leyenda de MapBiomas de la región, por ejemplo **Palma aceitera**, **Minería** o **Infraestructura urbana**; una clase que tiene subclases las incluye. **Año**: desde 1985; el último año depende de la región.
 
 Cambio forestal
 """""""""""""""

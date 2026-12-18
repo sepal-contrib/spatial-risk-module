@@ -125,11 +125,11 @@ def test_check_period_against_the_monitor_months():
     brazil = t("vars.mapbiomas.region_brazil")
     period_error = (
         "vars.mapbiomas.error_period",
-        {"region": brazil, "first": "2019-01", "last": "2026-10"},
+        {"region": brazil, "first": "2019-01", "last": "2026-11"},
     )
-    assert mapbiomas._check_period("brazil", "fire_monitor", 2026, "oct") is None
+    assert mapbiomas._check_period("brazil", "fire_monitor", 2026, "nov") is None
     assert (
-        mapbiomas._check_period("brazil", "fire_monitor", 2026, "nov") == period_error
+        mapbiomas._check_period("brazil", "fire_monitor", 2026, "dec") == period_error
     )
     assert (
         mapbiomas._check_period("brazil", "fire_monitor", 2026, "year") == period_error
