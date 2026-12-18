@@ -330,29 +330,48 @@ def apply_post_processing(project, processed_key: str, step: str):
     return derived
 
 
-def postprocess_output_keys(project) -> List[str]:
-    """Registry keys of processed variables produced by the Post-process step.
+def _is_edge_dist_output(key: str, var) -> bool:
+    """True if an edge/dist step produced ``var``, i.e. it is a distance raster.
 
-    Change layers carry a "change" tag; edge/dist outputs record the step in
-    ``processing_history`` (variable-name suffix kept as a fallback for legacy
-    variables saved before ``processing_history`` existed).
+    The step is recorded in ``processing_history``; the variable-name suffix is
+    the fallback for legacy variables saved before ``processing_history`` existed.
     """
     from spatialrisk.variables.models import PostProcessing
 
     steps = tuple(s.value for s in PostProcessing)
-    suffixes = tuple(f"_{s}" for s in steps)
+    history = getattr(var, "processing_history", None) or []
+    name = getattr(var, "name", key)
+    return any(s in steps for s in history) or name.endswith(
+        tuple(f"_{s}" for s in steps)
+    )
+
+
+def postprocess_output_keys(project) -> List[str]:
+    """Registry keys of processed variables produced by the Post-process step.
+
+    Change layers carry a "change" tag; edge/dist outputs are told apart by
+    ``_is_edge_dist_output``.
+    """
     keys = []
     for key, var in project.processed_variables.items():
         tags = getattr(var, "tags", None) or []
-        history = getattr(var, "processing_history", None) or []
-        name = getattr(var, "name", key)
-        if (
-            "change" in tags
-            or any(s in steps for s in history)
-            or name.endswith(suffixes)
-        ):
+        if "change" in tags or _is_edge_dist_output(key, var):
             keys.append(key)
     return keys
+
+
+def postprocess_input_candidates(project) -> List[str]:
+    """Keys of processed variables an edge/dist step can take as its input.
+
+    Edge and dist expect a binary (0/1) mask and return distances in metres, so
+    an earlier edge/dist output is left out: it is not a mask. Change layers
+    stay, since distance to past loss is a valid input.
+    """
+    return [
+        k
+        for k, v in project.processed_variables.items()
+        if not _is_edge_dist_output(k, v)
+    ]
 
 
 def processing_output_keys(project) -> List[str]:
@@ -422,7 +441,8 @@ def change_layer_candidates(project) -> List[str]:
 
     Any two of these can be paired — same source or cross-source; both must be
     presence masks (1 = present, 0 = absent) of the same phenomenon, which is
-    the user's responsibility.
+    the user's responsibility. Edge/dist outputs inherit their source's year
+    but hold distances, so they are left out.
     """
     from spatialrisk.variables.models import DataType
 
@@ -431,6 +451,7 @@ def change_layer_candidates(project) -> List[str]:
         for k, v in project.processed_variables.items()
         if getattr(v, "data_type", None) != DataType.vector
         and getattr(v, "year", None) is not None
+        and not _is_edge_dist_output(k, v)
     )
 
 
