@@ -200,6 +200,14 @@ def test_categorical_outputs_stay_below_the_255_export_nodata(key):
             "mapbiomas_lulc_amazon_gaw",
         ),
         ({"region": "peru", "mode": "groups"}, "mapbiomas_lulc_peru_groups"),
+        (
+            {"region": "peru", "mode": "class", "lulc_class": "oilpalm"},
+            "mapbiomas_lulc_peru_class_oilpalm",
+        ),
+        (
+            {"region": "brazil", "mode": "class"},
+            "mapbiomas_lulc_brazil_class_forestformation",
+        ),
     ],
 )
 def test_lulc_names(values, name):
@@ -218,11 +226,77 @@ def test_lulc_names(values, name):
         "mapbiomas_lulc_brazil_gnf",  # codes out of declared order
         "mapbiomas_lulc_chile",  # not a region
         "mapbiomas_lulc_gf",  # region missing
+        "mapbiomas_lulc_peru_class",  # the class is always written
+        "mapbiomas_lulc_peru_oilpalm",  # a class outside class mode
+        "mapbiomas_lulc_peru_class_oilpalm_gf",  # groups is inactive in class mode
+        "mapbiomas_lulc_peru_class_nosuchclass",
     ],
 )
 def test_lulc_rejected_names(name):
     """Lulc rejected names."""
     assert resolve_predefined(name) == (None, {})
+
+
+def test_lulc_names_saved_before_the_class_output_still_resolve():
+    """Review focus 3: old names and old stored params keep working."""
+    for name in (
+        "mapbiomas_lulc_peru",
+        "mapbiomas_lulc_peru_gab",
+        "mapbiomas_lulc_peru_groups",
+    ):
+        key, values = resolve_predefined(name)
+        assert key == "mapbiomas_lulc" and values["lulc_class"] == "forestformation"
+        assert build_predefined_name(key, values) == name
+    old = {"region": "peru", "mode": "mask", "groups": ["forest"]}
+    assert build_predefined_name("mapbiomas_lulc", old) == "mapbiomas_lulc_peru"
+    assert validate_entry("mapbiomas_lulc", old, 2020) is None
+    assert resolved_entry("mapbiomas_lulc", old)["vis_params"]["max"] == 1
+
+
+def test_lulc_class_builder_marks_the_class_and_its_children(fake_ee):
+    """Review focus 2: Peru wetland is 11 + 51 + 82; the remap has no default."""
+    mapbiomas._get_mapbiomas_lulc(
+        "AOI", 2020, region="peru", mode="class", lulc_class="wetland"
+    )
+    [(codes, values)] = fake_ee.args_of("remap")
+    assert codes == list(LULC_KNOWN_CODES) and fake_ee.kwargs_of("remap") == [{}]
+    assert [c for c, v in zip(codes, values) if v == 1] == [11, 51, 82]
+    assert set(values) == {0, 1}
+
+
+def test_lulc_class_outside_the_region_legend_is_refused(fake_ee):
+    """Review focus 1: class picked under Peru, then the region switched."""
+    params = {"region": "brazil", "mode": "class", "lulc_class": "fogoasis"}
+    assert validate_entry("mapbiomas_lulc", params, 2020) == (
+        "vars.mapbiomas.error_not_available",
+        {"region": t("vars.mapbiomas.region_brazil")},
+    )
+    assert validate_entry("mapbiomas_lulc", {**params, "mode": "mask"}, 2020) is None
+    with pytest.raises(ValueError):
+        mapbiomas._get_mapbiomas_lulc("AOI", 2020, **params)
+    assert fake_ee.calls == []
+
+
+def test_lulc_class_display_and_items():
+    """The class mask is drawn in the class colour; the list follows the region."""
+    entry = resolved_entry(
+        "mapbiomas_lulc", {"region": "peru", "mode": "class", "lulc_class": "oilpalm"}
+    )
+    assert entry["vis_params"] == {"palette": ["ffffff", "9065d0"], "min": 0, "max": 1}
+    assert entry["class_labels"] is None
+    assert entry["legend_class_keys"] == ("legend.class.absent", "legend.class.present")
+    items = mapbiomas._lulc_class_items({"region": "peru"})
+    assert items[0] == {"header": t("vars.mapbiomas.group_forest")}
+    values = [i["value"] for i in items if "value" in i]
+    assert values == [
+        reg.LULC_CLASSES[code][0] for code, _parent in reg.LULC_LEGENDS["peru"]
+    ]
+    by_value = {i["value"]: i["text"] for i in items if "value" in i}
+    assert by_value["oilpalm"] == f"{t('vars.mapbiomas.class_oilpalm')} (35)"
+    assert by_value["openforest"] == f"{t('vars.mapbiomas.class_openforest_peru')} (4)"
+    assert by_value["lowlandfloodedgrassland"].startswith("\u00a0\u00a0\u00a0")
+    assert mapbiomas._lulc_class_items({}) is None
+    assert mapbiomas._lulc_class_items({"region": "chile"}) is None
 
 
 def test_lulc_mask_builder(fake_ee):
